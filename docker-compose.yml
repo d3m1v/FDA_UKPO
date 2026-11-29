@@ -43,8 +43,10 @@ services:
     image: ${FDA_IMAGE_PREFIX:-fda}-collector:${FDA_TAG:-dev}
     command: ["FDA_weather_data_collection.py"]
     environment: &collector-env
-      MONGO_URI: ${MONGO_URI:-mongodb://fda:change-me@mongo:27017/?authSource=admin}
+      MONGO_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME:-fda}:${MONGO_INITDB_ROOT_PASSWORD:-change-me}@mongo:27017/?authSource=admin
       RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
+      FLIGHTS_UNIT_BUDGET: ${FLIGHTS_UNIT_BUDGET:-2000}
+      MONGO_DB_WEATHER: ${MONGO_DB_WEATHER:-aviation_weather}
       FDA_LOG_LEVEL: ${FDA_LOG_LEVEL:-INFO}
       FDA_LOG_JSON: ${FDA_LOG_JSON:-0}
     volumes:
@@ -72,7 +74,7 @@ services:
     build: {context: ., dockerfile: Dockerfile.analysis, target: runtime}
     image: ${FDA_IMAGE_PREFIX:-fda}-analysis:${FDA_TAG:-dev}
     environment:
-      MONGO_URI: ${MONGO_URI:-mongodb://fda:change-me@mongo:27017/?authSource=admin}
+      MONGO_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME:-fda}:${MONGO_INITDB_ROOT_PASSWORD:-change-me}@mongo:27017/?authSource=admin
       OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
       FDA_LOG_LEVEL: ${FDA_LOG_LEVEL:-INFO}
       FDA_LOG_JSON: ${FDA_LOG_JSON:-0}
