@@ -1,0 +1,100 @@
+# DevOps-сопровождение проекта Flight Delays Analysis
+
+Этот документ описывает контейнеризацию, пайплайн CI/CD и выпуск релизов. Описание самого проекта: [README.md](README.md).
+
+## Состав контейнеров
+
+| Сервис | Образ | Назначение |
+|---|---|---|
+| `mongo` | `mongo:7.0` | Хранение данных: БД `aviation_weather` (коллекции `hourly_weather`, `metar_weather`) и БД `aviation_flights` (коллекция `flights`) |
+| `collector-weather`, `collector-flights` | `Dockerfile.collector` | Сбор Open-Meteo/METAR и AeroDataBox |
+| `analysis` | `Dockerfile.analysis` | C++14 + OpenMP + MPI (`libaviation_analysis.so`) и `FDA_main_analyzer.py` |
+
+Графический интерфейс (Tkinter, `FDA_desktop_app.py`) запускается на машине пользователя и поставляется как `FDA-Analyzer.exe` для Windows; в контейнер он не помещается.
+
+Контейнеры сборщиков и анализатора запускаются от непривилегированного пользователя, с `read_only`, `cap_drop: ALL` и `no-new-privileges`. У всех образов есть `HEALTHCHECK`, у MongoDB — healthcheck в compose. Порт MongoDB открыт только на `127.0.0.1`.
+
+## Быстрый старт
+
+```bash
+cp .env.example .env              # PowerShell: Copy-Item .env.example .env
+# заполнить пароль MongoDB (только буквы и цифры) и RAPIDAPI_KEY
+docker compose up -d --wait mongo
+docker compose --profile collect run --rm collector-weather
+docker compose --profile collect run --rm collector-flights
+docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,168
+```
+
+Результаты: `./results`, графики: `./plots`. Переменные окружения описаны в `.env.example`; `MONGO_URI` для контейнеров собирается в `docker-compose.yml` из логина и пароля.
+
+## Пайплайн CI/CD (`.github/workflows/ci.yml`)
+
+`lint → build → test → bench → security → release`
+
+| Job | Что делает |
+|---|---|
+| `lint` | ruff (Python), cppcheck (C++), ShellCheck (Bash), Hadolint (Dockerfile) |
+| `build-test-cpp` | CMake Release с `-DFDA_NATIVE=OFF`, юнит-тесты CTest (MPI, 2 процесса), артефакт `cpp-build` |
+| `test-python` | pytest (`tests/`) |
+| `bench` | `scripts/ci/run_bench.py`: бенчмарк (пресет `quick`), сверка C++ с NumPy, формирование `metrics.csv` |
+| `security` | сборка образов, Trivy (файлы репозитория и оба образа), гейт на CRITICAL с доступным исправлением, smoke-тест compose, Docker Bench for Security, снимок ресурсов контейнеров |
+| `release` | только по тегу `vX.Y.Z`: публикация образов в GHCR и GitHub Release |
+
+Пайплайн запускается на каждый push в `main`, на Pull Request и по тегам `v*.*.*`.
+
+Артефакты прогона:
+- `cpp-build` — собранная библиотека и лог тестов;
+- `metrics` — `metrics.csv` и `benchmark_*.csv`;
+- `security-reports` — отчёты Trivy, Docker Bench и `container_stats.csv`.
+
+Версии сторонних GitHub Actions закреплены. После компрометации тегов `aquasecurity/trivy-action` в марте 2026 года используется проверенная версия `v0.36.0`.
+
+## Выпуск релиза
+
+1. Обновить `CHANGELOG.md`: в разделе `## [X.Y.Z] - ГГГГ-ММ-ДД` перечислить изменения. Этот раздел станет текстом релиза.
+2. Убедиться, что последний прогон CI на `main` зелёный.
+3. Создать и отправить аннотированный тег:
+
+   ```powershell
+   git tag -a v1.0.0 -m "Release v1.0.0"
+   git push origin v1.0.0
+   ```
+
+   В Linux, macOS и Git Bash то же делает `scripts/release.sh 1.0.0` (дополнительно проверяет чистоту дерева и наличие раздела в CHANGELOG).
+4. Job `release` опубликует образы `ghcr.io/<владелец>/flight-delay-analysis:X.Y.Z` и `ghcr.io/<владелец>/flight-delay-collector:X.Y.Z`, создаст GitHub Release и приложит `metrics.csv`, отчёты безопасности и `libaviation_analysis.so`.
+5. Windows-дистрибутив собирается локально и прикрепляется к релизу вручную: `python FDA_build_dist.py ...` (см. README), затем Releases → Edit → Attach binaries → `dist/FDA-Analyzer.zip`.
+
+Если публикация образов завершилась ошибкой доступа, проверьте Settings → Actions → General → Workflow permissions (нужно Read and write). Чтобы образы мог скачать любой пользователь, сделайте пакеты публичными в настройках пакета.
+
+## Соответствие DevOps-практикам
+
+| Практика | Реализация |
+|---|---|
+| Version control | Git, Issues и ветки под задачи (`Closes #N`), Conventional Commits, SemVer-теги `vX.Y.Z`, `CHANGELOG.md`, `CONTRIBUTING.md` |
+| IaC | `docker-compose.yml`, `Dockerfile.*`, `.env.example`, `.github/workflows/ci.yml` |
+| Контейнеризация | multi-stage сборка, непривилегированный пользователь, `read_only`, `cap_drop: ALL`, healthcheck |
+| CI | lint, сборка, тесты, бенчмарк и проверки безопасности на каждый push и Pull Request |
+| CD | публикация образов в GHCR и GitHub Release по тегу |
+| Управление секретами | `.env` в `.gitignore`, в Git только `.env.example` без значений; ключ `RAPIDAPI_KEY` в CI не нужен (реальный сбор данных там не выполняется); публикация образов через встроенный `GITHUB_TOKEN`; поиск секретов в Trivy |
+| Артефакты | `metrics.csv`, отчёты Trivy и Docker Bench, `libaviation_analysis.so` |
+| Сканирование уязвимостей | Trivy (файлы, образы), Docker Bench for Security |
+| Мониторинг и логирование | healthcheck, ротация логов контейнеров (`json-file`, 10 МБ × 3), снимок `docker stats` в `container_stats.csv`, модуль `python/FDA_logging.py` (`FDA_LOG_LEVEL`, `FDA_LOG_JSON`) |
+| Документирование | `README.md`, `DEVOPS.md`, `CHANGELOG.md`, `CONTRIBUTING.md` |
+
+## Отличия реализации от плана
+
+План согласован с преподавателем как ориентир; итоговая реализация отличается:
+
+1. **CI/CD.** Вместо GitLab CI использован GitHub Actions (артефакты — Actions artifacts).
+2. **Интерфейс.** Вместо Streamlit — десктопное приложение на Tkinter (`FDA-Analyzer.exe`). В Docker вынесены MongoDB, сборщики и анализатор.
+3. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
+4. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
+5. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
+
+## Известные ограничения
+
+- CI не собирает Windows-версию (`.dll`, `FDA-Analyzer.exe`): для неё нужен MS-MPI на раннере.
+- Масштабирование по числу потоков OpenMP в CI не измеряется: воркер `FDA_web_app.py` исключён из текущей версии.
+- Модуль `FDA_logging.py` готов, но скрипты сбора пока выводят сообщения через `print`.
+- Hadolint выдаёт предупреждения DL3008 (закрепление версий пакетов в `apt-get`); они не блокируют пайплайн.
+- В CI не выполняется реальный сбор данных из AeroDataBox: проверяется только запуск контейнеров и загрузка библиотеки.

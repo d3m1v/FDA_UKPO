@@ -8,7 +8,16 @@
 ### Added
 - Сбор погоды (Open-Meteo, METAR) и рейсов (AeroDataBox) в MongoDB.
 - C++14 ядро (OpenMP, SIMD, MPI): скользящая корреляция Пирсона, вызов из Python через ctypes.
-- Анализатор, графики, бенчмарк, десктопное приложение FDA Analyzer (Tkinter), сборка `.exe`.
-- Контейнеризация: `Dockerfile.analysis`, `Dockerfile.collector`, `docker-compose.yml`, `.env.example`.
-- CI/CD на GitHub Actions: lint, build, test, bench, security (Trivy, Docker Bench), release.
-- Единое логирование `FDA_logging.py`, сбор метрик `metrics.csv`.
+- Анализатор, графики, бенчмарк, десктопное приложение FDA Analyzer (Tkinter), сборка `.exe` под Windows.
+- Контейнеризация: `Dockerfile.analysis`, `Dockerfile.collector`, `docker-compose.yml` (MongoDB, сборщики, анализатор), `.env.example`.
+- CI/CD на GitHub Actions: lint (ruff, cppcheck, ShellCheck, Hadolint), сборка и тесты C++ (CTest + MPI), pytest, бенчмарк, сканирование безопасности (Trivy, Docker Bench), релиз по тегу.
+- Метрики сборки и бенчмарка в `metrics.csv`, снимок ресурсов контейнеров, отчёты Trivy и Docker Bench как артефакты CI.
+- Модуль логирования `python/FDA_logging.py` (уровень и JSON-формат через переменные окружения).
+- Документация: `README.md`, `DEVOPS.md`, `CONTRIBUTING.md`.
+
+### Changed
+- CMake: опция `FDA_NATIVE` (по умолчанию `ON`). С `-DFDA_NATIVE=OFF` библиотека собирается без `-march=native` и работает на любом x86-64 процессоре; так собираются CI и Docker-образы.
+
+### Fixed
+- `aviation_analysis.h`: экспорт символов через макрос `FDA_API`, библиотека собирается не только в MSVC, но и в GCC/Clang на Linux.
+- Юнит-тесты: кроссплатформенное выровненное выделение памяти вместо `_aligned_malloc`; `assert()` теперь работает и в Release-сборке (раньше при `-DNDEBUG` проверки не выполнялись).
