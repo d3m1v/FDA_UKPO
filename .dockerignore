@@ -1,0 +1,17 @@
+.git
+.github
+.env
+**/__pycache__
+*.pyc
+cpp/build
+python/results
+python/plots
+python/raw_weather
+python/raw_aerodatabox
+python/benchmarks
+python/dist
+python/build
+reports
+metrics.csv
+*.zip
+*.exe

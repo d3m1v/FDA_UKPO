@@ -1,0 +1,218 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  OMPI_MCA_rmaps_base_oversubscribe: "1"   # MPI-тесты на раннерах с малым числом ядер
+  FDA_TAG: ci
+
+jobs:
+  # ---------------------------------------------------------------- 1. lint
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ env.PYTHON_VERSION }}"}
+      - name: Ruff (Python)
+        run: pip install ruff==0.8.4 && ruff check python/ tests/ scripts/
+      - name: cppcheck (C++)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
+                   --inline-suppr -I cpp/include cpp/src
+      - name: ShellCheck (Bash)
+        run: shellcheck scripts/*.sh scripts/ci/*.sh
+      - name: Hadolint (Dockerfile)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile.analysis
+          failure-threshold: error
+      - name: Hadolint (collector)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile.collector
+          failure-threshold: error
+
+  # ------------------------------------------------- 2. build + 3. test (C++)
+  build-test-cpp:
+    runs-on: ubuntu-24.04
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установка зависимостей
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libopenmpi-dev openmpi-bin
+      - name: Сборка
+        run: |
+          start=$(date +%s)
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build -j"$(nproc)"
+          echo "$(( $(date +%s) - start ))" > build_seconds.txt
+      - name: Юнит-тесты (CTest + MPI)
+        run: ctest --test-dir cpp/build --output-on-failure --no-tests=error | tee ctest.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpp-build
+          path: |
+            cpp/build
+            build_seconds.txt
+            ctest.log
+          retention-days: 14
+
+  test-python:
+    runs-on: ubuntu-24.04
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ env.PYTHON_VERSION }}", cache: pip}
+      - run: pip install -r requirements-dev.txt
+      - run: pytest tests -v
+
+  # ------------------------------------------------------------- 4. bench
+  bench:
+    runs-on: ubuntu-24.04
+    needs: [build-test-cpp, test-python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ env.PYTHON_VERSION }}", cache: pip}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {name: cpp-build, path: .}
+      - name: Бенчмарк C++ vs Python
+        working-directory: python
+        run: python FDA_bench.py
+      - name: Формирование metrics.csv
+        run: |
+          python scripts/ci/make_metrics.py \
+            --build-seconds "$(cat build_seconds.txt)" \
+            --ctest-log ctest.log --search-dir python -o metrics.csv
+          cat metrics.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metrics
+          path: |
+            metrics.csv
+            python/**/benchmark_*.csv
+          retention-days: 90
+
+  # ---------------------------------------------------------- 5. security
+  security:
+    runs-on: ubuntu-24.04
+    needs: lint
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Подготовка
+        run: |
+          cp .env.example .env
+          mkdir -p reports
+      - name: Сборка образов
+        run: docker compose --profile analyze --profile collect build
+      - name: Trivy fs (уязвимости, секреты, misconfig)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          format: table
+          output: reports/trivy-fs.txt
+          exit-code: "0"
+      - name: Trivy image (analysis)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fda-analysis:ci
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          output: reports/trivy-analysis.txt
+          exit-code: "0"
+      - name: Trivy image (collector)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fda-collector:ci
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          output: reports/trivy-collector.txt
+          exit-code: "0"
+      - name: Гейт - падать при CRITICAL с доступным исправлением
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fda-analysis:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Smoke-тест compose
+        run: |
+          docker compose up -d --wait mongo
+          docker compose --profile analyze run --rm analysis --help
+          docker compose --profile analyze run --rm --entrypoint python3 analysis \
+            -c "import ctypes,os; ctypes.CDLL(os.environ['FDA_LIB']); print('libaviation_analysis.so загружена')"
+          scripts/ci/collect_container_stats.sh reports/container_stats.csv
+      - name: Docker Bench for Security
+        run: scripts/ci/docker_bench.sh reports/docker-bench
+      - name: Остановка
+        if: always()
+        run: docker compose down -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-reports
+          path: reports
+          retention-days: 90
+
+  # ------------------------------------------ 6. CD: релиз по тегу vX.Y.Z
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    needs: [build-test-cpp, test-python, bench, security]
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Переменные релиза
+        run: |
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with: {path: artifacts}
+      - name: Заметки релиза из CHANGELOG
+        run: |
+          awk -v v="## [${VERSION}]" 'index($0,v)==1{f=1;next} /^## \[/{f=0} f' CHANGELOG.md > release_notes.md
+          test -s release_notes.md || echo "Релиз ${VERSION}" > release_notes.md
+      - name: Публикация образов в GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cp .env.example .env
+          export FDA_IMAGE_PREFIX="ghcr.io/${OWNER}/flight-delay" FDA_TAG="${VERSION}"
+          docker compose --profile analyze --profile collect build
+          docker compose --profile analyze --profile collect push analysis collector-weather
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release_notes.md
+          files: |
+            artifacts/metrics/metrics.csv
+            artifacts/security-reports/**
+            artifacts/cpp-build/cpp/build/**/libaviation_analysis.so

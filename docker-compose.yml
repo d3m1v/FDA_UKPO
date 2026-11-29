@@ -1,0 +1,88 @@
+name: flight-delay-analysis
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  read_only: true
+  tmpfs: ["/tmp"]
+  restart: "no"
+  logging: *default-logging
+
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: fda-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-fda}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-change-me}
+    ports:
+      - "127.0.0.1:27017:27017"   # только localhost
+    volumes:
+      - mongo_data:/data/db
+    security_opt: ["no-new-privileges:true"]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # Сбор погоды:  docker compose --profile collect run --rm collector-weather
+  collector-weather:
+    <<: *hardening
+    profiles: ["collect"]
+    build: {context: ., dockerfile: Dockerfile.collector}
+    image: ${FDA_IMAGE_PREFIX:-fda}-collector:${FDA_TAG:-dev}
+    command: ["FDA_weather_data_collection.py"]
+    environment: &collector-env
+      MONGO_URI: ${MONGO_URI:-mongodb://fda:change-me@mongo:27017/?authSource=admin}
+      RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
+      FDA_LOG_LEVEL: ${FDA_LOG_LEVEL:-INFO}
+      FDA_LOG_JSON: ${FDA_LOG_JSON:-0}
+    volumes:
+      - raw_weather:/app/python/raw_weather
+    depends_on:
+      mongo: {condition: service_healthy}
+
+  # Сбор рейсов:  docker compose --profile collect run --rm collector-flights
+  collector-flights:
+    <<: *hardening
+    profiles: ["collect"]
+    build: {context: ., dockerfile: Dockerfile.collector}
+    image: ${FDA_IMAGE_PREFIX:-fda}-collector:${FDA_TAG:-dev}
+    command: ["FDA_flights_data_collection.py"]
+    environment: *collector-env
+    volumes:
+      - raw_aerodatabox:/app/python/raw_aerodatabox
+    depends_on:
+      mongo: {condition: service_healthy}
+
+  # Анализ:  docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,168
+  analysis:
+    <<: *hardening
+    profiles: ["analyze"]
+    build: {context: ., dockerfile: Dockerfile.analysis, target: runtime}
+    image: ${FDA_IMAGE_PREFIX:-fda}-analysis:${FDA_TAG:-dev}
+    environment:
+      MONGO_URI: ${MONGO_URI:-mongodb://fda:change-me@mongo:27017/?authSource=admin}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      FDA_LOG_LEVEL: ${FDA_LOG_LEVEL:-INFO}
+      FDA_LOG_JSON: ${FDA_LOG_JSON:-0}
+    volumes:
+      - ./results:/app/python/results
+      - ./plots:/app/python/plots
+    depends_on:
+      mongo: {condition: service_healthy}
+
+volumes:
+  mongo_data:
+  raw_weather:
+  raw_aerodatabox:
