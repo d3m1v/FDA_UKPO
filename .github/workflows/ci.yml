@@ -169,9 +169,9 @@ jobs:
           docker compose --profile analyze run --rm analysis --help
           docker compose --profile analyze run --rm --entrypoint python3 analysis \
             -c "import ctypes,os; ctypes.CDLL(os.environ['FDA_LIB']); print('libaviation_analysis.so загружена')"
-          scripts/ci/collect_container_stats.sh reports/container_stats.csv
+          bash scripts/ci/collect_container_stats.sh reports/container_stats.csv
       - name: Docker Bench for Security
-        run: scripts/ci/docker_bench.sh reports/docker-bench
+        run: bash scripts/ci/docker_bench.sh reports/docker-bench
       - name: Остановка
         if: always()
         run: docker compose down -v
