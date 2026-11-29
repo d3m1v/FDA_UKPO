@@ -149,6 +149,7 @@ activemq-data/
 
 # Environments
 .env
+!.env.example
 .envrc
 .venv
 env/
@@ -284,6 +285,7 @@ desktop.ini
 !structure/diagram.png
 
 .env
+!.env.example
 metrics.csv
 reports/
 results/
