@@ -1,9 +1,36 @@
+// assert() должен работать и в Release-сборке (CMake добавляет -DNDEBUG), иначе тесты ничего не проверяют
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "../include/aviation_analysis.h"
 #include <iostream>
 #include <cassert>
+#include <cstdlib>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 #include <cmath>
 #include <vector>
 #include <mpi.h>
+
+// Выровненное выделение памяти: _aligned_malloc на Windows, posix_memalign на Linux/macOS
+static double* aligned_alloc_doubles(size_t count, size_t alignment = 64) {
+#ifdef _WIN32
+    return static_cast<double*>(_aligned_malloc(count * sizeof(double), alignment));
+#else
+    void* p = nullptr;
+    if (posix_memalign(&p, alignment, count * sizeof(double)) != 0) return nullptr;
+    return static_cast<double*>(p);
+#endif
+}
+
+static void aligned_free_doubles(double* p) {
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
 
 void test_simd_preprocessing() {
     std::cout << "[TEST] Running SIMD preprocessing & gap filling test..." << std::endl;
@@ -12,8 +39,8 @@ void test_simd_preprocessing() {
     double missing_val = -999.0;
     
     // Выделяем память с выравниванием в 64 байта
-    double* raw = (double*)_aligned_malloc(size * sizeof(double), 64);
-    double* clean = (double*)_aligned_malloc(size * sizeof(double), 64);
+    double* raw = aligned_alloc_doubles(size, 64);
+    double* clean = aligned_alloc_doubles(size, 64);
 
     // Имитируем мили видимости с пропусками
     raw[0] = 5.0; raw[1] = -999.0; raw[2] = 5.0; raw[3] = 10.0;
@@ -26,8 +53,8 @@ void test_simd_preprocessing() {
     // Пропуск на индексе 1 должен интерполироваться между 0 и 2 индексами
     assert(std::abs(clean[1] - 8.0467) < 1e-3);
     
-    _aligned_free(raw);
-    _aligned_free(clean);
+    aligned_free_doubles(raw);
+    aligned_free_doubles(clean);
 
     std::cout << "[SUCCESS] SIMD preprocessing test passed!" << std::endl;
 }

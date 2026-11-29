@@ -1,6 +1,16 @@
 #ifndef AVIATION_ANALYSIS_H
 #define AVIATION_ANALYSIS_H
 
+// Экспорт символов: __declspec(dllexport) существует только в MSVC/MinGW,
+// на Linux (GCC/Clang) используется атрибут видимости.
+#if defined(_WIN32) || defined(__CYGWIN__)
+    #define FDA_API __declspec(dllexport)
+#elif defined(__GNUC__) || defined(__clang__)
+    #define FDA_API __attribute__((visibility("default")))
+#else
+    #define FDA_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,7 +33,7 @@ struct WeatherRecord {
  * @param window_size Размер скользящего окна в часах (24/168)
  * @param out_correlations Выходной массив для записи результатов (размер: size - window_size + 1)
  */
-__declspec(dllexport) void compute_rolling_correlation(
+FDA_API void compute_rolling_correlation(
     const WeatherRecord* weather,
     const double* delays,
     int size,
@@ -35,7 +45,7 @@ __declspec(dllexport) void compute_rolling_correlation(
  * SIMD-векторизованная функция нормализации и интерполяции пропусков
  * Демонстрирует явное выравнивание адресов
  */
-__declspec(dllexport) void preprocess_weather_vectors(
+FDA_API void preprocess_weather_vectors(
     const double* raw_data,
     double* clean_data,
     int size,

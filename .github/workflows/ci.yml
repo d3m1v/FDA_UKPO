@@ -126,7 +126,7 @@ jobs:
       - name: Сборка образов
         run: docker compose --profile analyze --profile collect build
       - name: Trivy fs (уязвимости, секреты, misconfig)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -136,7 +136,7 @@ jobs:
           output: reports/trivy-fs.txt
           exit-code: "0"
       - name: Trivy image (analysis)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: fda-analysis:ci
           scanners: vuln,secret
@@ -146,7 +146,7 @@ jobs:
           output: reports/trivy-analysis.txt
           exit-code: "0"
       - name: Trivy image (collector)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: fda-collector:ci
           scanners: vuln,secret
@@ -156,7 +156,7 @@ jobs:
           output: reports/trivy-collector.txt
           exit-code: "0"
       - name: Гейт - падать при CRITICAL с доступным исправлением
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: fda-analysis:ci
           scanners: vuln
