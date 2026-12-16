@@ -31,7 +31,7 @@ docker compose --profile ui up -d --wait streamlit
 
 ## Пайплайн CI/CD (`.github/workflows/ci.yml`)
 
-`commit-lint → lint → build → test → bench → security → release`
+`commit-lint → lint → build → test → bench → security → release → deploy`
 
 | Job | Что делает |
 |---|---|
@@ -41,7 +41,8 @@ docker compose --profile ui up -d --wait streamlit
 | `test-python` | pytest (`tests/`) |
 | `bench` | `scripts/ci/run_bench.py`: бенчмарк (пресет `quick`), сверка C++ с NumPy, формирование `metrics.csv` |
 | `security` | сборка образов, Trivy (файлы репозитория и три образа), гейт на CRITICAL с доступным исправлением, smoke-тест compose и streamlit, Docker Bench for Security, снимок ресурсов контейнеров |
-| `release` | только по тегу `vX.Y.Z`: публикация образов в GHCR и GitHub Release |
+| `release` | только по тегу `vX.Y.Z`: публикация образов analysis, collector-weather и streamlit в GHCR и GitHub Release |
+| `deploy` | только по тегу `vX.Y.Z` и при `FDA_DEPLOY_ENABLED=true`: запуск `scripts/deploy.sh` на self-hosted раннере `[self-hosted, fda-deploy]` в окружении `production`, деплой `mongo` и `streamlit` с healthcheck и откатом |
 
 Пайплайн запускается на каждый push в `main`, на Pull Request и по тегам `v*.*.*`.
 
@@ -64,10 +65,33 @@ docker compose --profile ui up -d --wait streamlit
    ```
 
    В Linux, macOS и Git Bash то же делает `scripts/release.sh 1.0.0` (дополнительно проверяет чистоту дерева и наличие раздела в CHANGELOG).
-4. Job `release` опубликует образы `ghcr.io/<владелец>/flight-delay-analysis:X.Y.Z` и `ghcr.io/<владелец>/flight-delay-collector:X.Y.Z`, создаст GitHub Release и приложит `metrics.csv`, отчёты безопасности и `libaviation_analysis.so`.
+4. Job `release` опубликует образы `ghcr.io/<владелец>/flight-delay-analysis:X.Y.Z`, `ghcr.io/<владелец>/flight-delay-collector:X.Y.Z` и `ghcr.io/<владелец>/flight-delay-streamlit:X.Y.Z`, создаст GitHub Release и приложит `metrics.csv`, отчёты безопасности и `libaviation_analysis.so`. Если в настройках репозитория задана переменная `FDA_DEPLOY_ENABLED=true`, после `release` автоматически запускается job `deploy`, который развернёт версию `X.Y.Z` (`mongo` и `streamlit`) на self-hosted раннере (см. раздел «Деплой на self-hosted runner»).
 5. Windows-дистрибутив собирается локально и прикрепляется к релизу вручную: `python FDA_build_dist.py ...` (см. README), затем Releases → Edit → Attach binaries → `dist/FDA-Analyzer.zip`.
 
 Если публикация образов завершилась ошибкой доступа, проверьте Settings → Actions → General → Workflow permissions (нужно Read and write). Чтобы образы мог скачать любой пользователь, сделайте пакеты публичными в настройках пакета.
+
+## Деплой на self-hosted runner
+
+Автоматический деплой включается в Settings → Variables репозитория переменной `FDA_DEPLOY_ENABLED=true`. Для защиты используется окружение `production` (Settings → Environments → Required reviewers).
+
+Требования к машине с раннером:
+- установлен GitHub Actions self-hosted runner с метками `fda-deploy`;
+- установлены Docker и Docker Compose;
+- раннер входит в GHCR (`docker login ghcr.io` выполняется в job `deploy`).
+
+Скрипт `scripts/deploy.sh <версия>`:
+- читает переменные `FDA_IMAGE_PREFIX` (по умолчанию `ghcr.io/d3m1v/flight-delay`) и `FDA_DEPLOY_DIR` (по умолчанию `~/.fda-deploy`);
+- создаёт `~/.fda-deploy/.env` из `.env.example` при первом запуске (при необходимости задайте `FDA_BIND=0.0.0.0` и пароль MongoDB);
+- загружает образы `mongo` и `streamlit` с тегом версии;
+- запускает `docker compose --profile ui up -d --wait --no-build mongo streamlit`;
+- сохраняет текущую версию в `~/.fda-deploy/current_version`;
+- при ошибке выводит логи `streamlit` и откатывается на предыдущую версию.
+
+Ручной запуск:
+   ```bash
+   export FDA_IMAGE_PREFIX="ghcr.io/<владелец>/flight-delay"
+   bash scripts/deploy.sh 1.1.0
+   ```
 
 ## Соответствие DevOps-практикам
 
@@ -77,7 +101,7 @@ docker compose --profile ui up -d --wait streamlit
 | IaC | `docker-compose.yml`, `Dockerfile.*`, `.env.example`, `.github/workflows/ci.yml` |
 | Контейнеризация | multi-stage сборка, непривилегированный пользователь, `read_only`, `cap_drop: ALL`, healthcheck |
 | CI | lint, сборка, тесты, бенчмарк и проверки безопасности на каждый push и Pull Request |
-| CD | публикация образов в GHCR и GitHub Release по тегу |
+| CD | публикация образов в GHCR, GitHub Release и автоматический деплой по тегу на self-hosted runner с healthcheck и откатом |
 | Управление секретами | `.env` в `.gitignore`, в Git только `.env.example` без значений; ключ `RAPIDAPI_KEY` в CI не нужен (реальный сбор данных там не выполняется); публикация образов через встроенный `GITHUB_TOKEN`; поиск секретов в Trivy |
 | Артефакты | `metrics.csv`, отчёты Trivy и Docker Bench, `libaviation_analysis.so` |
 | Сканирование уязвимостей | Trivy (файлы, образы), Docker Bench for Security |
@@ -99,3 +123,5 @@ docker compose --profile ui up -d --wait streamlit
 - Масштабирование по числу потоков OpenMP в CI не измеряется: воркер `FDA_web_app.py` исключён из текущей версии.
 - Hadolint выдаёт предупреждения DL3008 (закрепление версий пакетов в `apt-get`); они не блокируют пайплайн.
 - В CI не выполняется реальный сбор данных из AeroDataBox: проверяется только запуск контейнеров и загрузка библиотеки.
+- Job `deploy` требует настроенного self-hosted раннера с меткой `fda-deploy` и переменной `FDA_DEPLOY_ENABLED=true`; по умолчанию деплой не выполняется.
+- Автоматический деплой поднимает только `mongo` и `streamlit` (веб-интерфейс); сборщики и анализатор запускаются вручную/по требованию.
