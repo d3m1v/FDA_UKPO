@@ -21,6 +21,9 @@ from pathlib import Path
 import requests
 from pymongo import MongoClient, ReplaceOne
 from pymongo.errors import DuplicateKeyError, OperationFailure
+from FDA_logging import get_logger
+
+log = get_logger("fda.weather")
 
 # ==============================================================================
 # 1. КОНФИГУРАЦИЯ
@@ -203,7 +206,7 @@ def fetch_openmeteo(session, ap, first, last, max_retries=5):
         try:
             r = session.get(OPENMETEO_URL, params=params, timeout=60)
         except requests.exceptions.RequestException as e:
-            print(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
+            log.warning(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
             time.sleep(15)
             continue
 
@@ -211,24 +214,24 @@ def fetch_openmeteo(session, ap, first, last, max_retries=5):
             try:
                 data = r.json()
             except ValueError as e:
-                print(f"  [JSON] не удалось разобрать ответ: {e}")
+                log.warning(f"  [JSON] не удалось разобрать ответ: {e}")
                 time.sleep(5 * attempt)
                 continue
             if not isinstance(data.get("hourly"), dict) or "time" not in data["hourly"]:
-                print(f"  [Open-Meteo] неожиданная структура ответа: {str(data)[:200]}")
+                log.warning(f"  [Open-Meteo] неожиданная структура ответа: {str(data)[:200]}")
                 return "fail", None
             return "ok", data
         if r.status_code == 429:
             if "daily" in r.text.lower():
-                print(f"  [429] исчерпан суточный лимит Open-Meteo: {r.text[:200]}")
+                log.warning(f"  [429] исчерпан суточный лимит Open-Meteo: {r.text[:200]}")
                 return "fatal", None
-            print("  [429] превышена частота запросов, ждём 60 с")
+            log.warning("  [429] превышена частота запросов, ждём 60 с")
             time.sleep(60)
             continue
         if r.status_code in (400, 404):
-            print(f"  [{r.status_code}] запрос отклонён: {r.text[:300]}")
+            log.warning(f"  [{r.status_code}] запрос отклонён: {r.text[:300]}")
             return "fail", None
-        print(f"  [HTTP {r.status_code}] попытка {attempt}/{max_retries}")
+        log.warning(f"  [HTTP {r.status_code}] попытка {attempt}/{max_retries}")
         time.sleep(5 * attempt)
     return "fail", None
 
@@ -248,31 +251,31 @@ def fetch_metar(session, ap, first, last, max_retries=5):
         try:
             r = session.get(METAR_URL, params=params, timeout=180)
         except requests.exceptions.RequestException as e:
-            print(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
+            log.warning(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
             time.sleep(15)
             continue
 
         if r.status_code == 200:
             lines = [ln for ln in r.text.splitlines() if ln and not ln.startswith("#")]
             if not lines or "valid" not in lines[0].split(","):
-                print(f"  [METAR] в ответе нет заголовка CSV: {r.text[:200]!r}")
+                log.warning(f"  [METAR] в ответе нет заголовка CSV: {r.text[:200]!r}")
                 return "fail", None
             return "ok", r.text
         if r.status_code in (400, 404):
-            print(f"  [{r.status_code}] запрос отклонён: {r.text[:300]}")
+            log.warning(f"  [{r.status_code}] запрос отклонён: {r.text[:300]}")
             return "fail", None
-        print(f"  [HTTP {r.status_code}] попытка {attempt}/{max_retries}")
+        log.warning(f"  [HTTP {r.status_code}] попытка {attempt}/{max_retries}")
         time.sleep(5 * attempt)
     return "fail", None
 
 
 def collect_all(tasks, dry_run=False):
     todo = [t for t in tasks if not t["cached"]]
-    print(f"[PLAN] Кусков всего {len(tasks)}, уже в кэше {len(tasks) - len(todo)}, "
+    log.info(f"[PLAN] Кусков всего {len(tasks)}, уже в кэше {len(tasks) - len(todo)}, "
           f"осталось запросов {len(todo)}.")
     if dry_run:
         for t in todo:
-            print(f"  скачать: {t['source']:9s} {t['ap']['icao']} {t['first']} .. {t['last']}")
+            log.info(f"  скачать: {t['source']:9s} {t['ap']['icao']} {t['first']} .. {t['last']}")
     if dry_run or not todo:
         return True
 
@@ -281,7 +284,7 @@ def collect_all(tasks, dry_run=False):
     fails_in_row, failed = 0, []
     for i, t in enumerate(todo, start=1):
         icao, first, last = t["ap"]["icao"], t["first"], t["last"]
-        print(f"[API {i}/{len(todo)}] {t['source']} {icao} {first} .. {last}")
+        log.warning(f"[API {i}/{len(todo)}] {t['source']} {icao} {first} .. {last}")
         if t["source"] == "openmeteo":
             status, payload = fetch_openmeteo(session, t["ap"], first, last)
         else:
@@ -297,20 +300,20 @@ def collect_all(tasks, dry_run=False):
                 header = "# first={first} last={last} fetched_at_utc={fetched_at_utc}\n".format(**meta)
                 write_atomic(t["path"], header + payload)
         elif status == "fatal":
-            print("[КРИТИЧЕСКАЯ ОШИБКА] Сбор остановлен, прогресс сохранён в кэше.")
+            log.critical("[КРИТИЧЕСКАЯ ОШИБКА] Сбор остановлен, прогресс сохранён в кэше.")
             return False
         else:
             failed.append(t)
             fails_in_row += 1
             if fails_in_row >= MAX_CONSECUTIVE_FAILS:
-                print(f"[СТОП] {MAX_CONSECUTIVE_FAILS} неудачи подряд - проверьте сеть и параметры. "
+                log.warning(f"[СТОП] {MAX_CONSECUTIVE_FAILS} неудачи подряд - проверьте сеть и параметры. "
                       f"Прогресс сохранён.")
                 return False
         time.sleep(PAUSE_SEC)
 
-    print(f"[ИТОГ СБОРА] Неудачных кусков: {len(failed)}")
+    log.info(f"[ИТОГ СБОРА] Неудачных кусков: {len(failed)}")
     for t in failed:
-        print(f"  пропущено: {t['source']} {t['ap']['icao']} {t['first']} .. {t['last']} "
+        log.info(f"  пропущено: {t['source']} {t['ap']['icao']} {t['first']} .. {t['last']} "
               f"(запустите скрипт ещё раз)")
     return not failed
 
@@ -373,7 +376,7 @@ def load_rows(icao, source):
                 with open(path, "r", encoding="utf-8") as f:
                     rows = parse_metar_csv(f.read(), icao)
         except (OSError, ValueError, KeyError) as e:
-            print(f"  [Пропуск] {path}: {e}")
+            log.warning(f"  [Пропуск] {path}: {e}")
             continue
         for row in rows:
             merged[row[key]] = row  # более поздний файл перекрывает более ранний
@@ -382,26 +385,26 @@ def load_rows(icao, source):
 
 def report_hourly(icao, rows):
     if not rows:
-        print(f"[CHECK] Open-Meteo {icao}: данных нет")
+        log.info(f"[CHECK] Open-Meteo {icao}: данных нет")
         return
     first, last = rows[0]["hour_utc"], rows[-1]["hour_utc"]
     expected = int((last - first).total_seconds() // 3600) + 1
     nulls = {v: sum(1 for r in rows if r[v] is None) for v in HOURLY_VARIABLES}
     nulls = {k: n for k, n in nulls.items() if n}
-    print(f"[CHECK] Open-Meteo {icao}: {len(rows)} ч, {first} .. {last} UTC, "
+    log.info(f"[CHECK] Open-Meteo {icao}: {len(rows)} ч, {first} .. {last} UTC, "
           f"пропущено часов внутри диапазона: {expected - len(rows)}, "
           f"пустые значения: {nulls or 'нет'}")
 
 
 def report_metar(icao, rows):
     if not rows:
-        print(f"[CHECK] METAR {icao}: данных нет")
+        log.info(f"[CHECK] METAR {icao}: данных нет")
         return
     first, last = rows[0]["valid"], rows[-1]["valid"]
     hours = {r["hour_utc"] for r in rows}
     expected = int((last.replace(minute=0) - first.replace(minute=0)).total_seconds() // 3600) + 1
     no_vis = sum(1 for r in rows if r["vsby"] is None)
-    print(f"[CHECK] METAR {icao}: {len(rows)} наблюдений, {first} .. {last} UTC, "
+    log.info(f"[CHECK] METAR {icao}: {len(rows)} наблюдений, {first} .. {last} UTC, "
           f"часов с наблюдениями {len(hours)} из {expected}, без видимости: {no_vis}")
 
 
@@ -414,7 +417,7 @@ def export_csv(folder, name, rows, fields):
         for r in rows:
             w.writerow([r[c].strftime("%Y-%m-%d %H:%M:%S") if isinstance(r[c], datetime)
                         else ("" if r[c] is None else r[c]) for c in fields])
-    print(f"  CSV: {path} ({len(rows)} строк)")
+    log.info(f"  CSV: {path} ({len(rows)} строк)")
 
 
 # ==============================================================================
@@ -428,7 +431,7 @@ def ensure_index(collection, keys, **options):
         if e.code not in (85, 86):  # IndexOptionsConflict / IndexKeySpecsConflict
             raise
         name = "_".join(f"{k}_{v}" for k, v in keys)
-        print(f"  [INDEX] Индекс {name} уже есть с другими параметрами - пересоздаю")
+        log.info(f"  [INDEX] Индекс {name} уже есть с другими параметрами - пересоздаю")
         collection.drop_index(name)
         collection.create_index(keys, **options)
 
@@ -447,12 +450,12 @@ def save_to_mongo(hourly_by_icao, metar_by_icao, reset=False):
     if reset:
         hourly.drop()
         metar.drop()
-        print(f"[MONGO] Коллекции {HOURLY_COLLECTION} и {METAR_COLLECTION} очищены (--reset-weather)")
+        log.info(f"[MONGO] Коллекции {HOURLY_COLLECTION} и {METAR_COLLECTION} очищены (--reset-weather)")
     else:
         for coll in (hourly, metar):
             legacy = coll.count_documents({"hour_utc": {"$exists": False}})
             if legacy:
-                print(f"[ВНИМАНИЕ] В {coll.name} есть {legacy} документов старого формата "
+                log.warning(f"[ВНИМАНИЕ] В {coll.name} есть {legacy} документов старого формата "
                       f"(без hour_utc, например данные за 2025 год). "
                       f"Запустите с --reset-weather, чтобы очистить коллекции.")
 
@@ -460,7 +463,7 @@ def save_to_mongo(hourly_by_icao, metar_by_icao, reset=False):
         ensure_index(hourly, [("icao", 1), ("hour_utc", 1)], unique=True)
         ensure_index(metar, [("station", 1), ("valid", 1)], unique=True)
     except DuplicateKeyError:
-        print("[ОШИБКА] В коллекциях есть дубли/старые документы, уникальный индекс не создаётся. "
+        log.error("[ОШИБКА] В коллекциях есть дубли/старые документы, уникальный индекс не создаётся. "
               "Запустите с --reset-weather.")
         client.close()
         raise SystemExit(1)
@@ -471,7 +474,7 @@ def save_to_mongo(hourly_by_icao, metar_by_icao, reset=False):
         icao = ap["icao"]
         upsert(hourly, hourly_by_icao[icao], ("icao", "hour_utc"))
         upsert(metar, metar_by_icao[icao], ("station", "valid"))
-        print(f"[MONGO] {icao}: {HOURLY_COLLECTION} = {hourly.count_documents({'icao': icao})}, "
+        log.info(f"[MONGO] {icao}: {HOURLY_COLLECTION} = {hourly.count_documents({'icao': icao})}, "
               f"{METAR_COLLECTION} = {metar.count_documents({'station': icao})}")
     client.close()
 
@@ -495,10 +498,10 @@ def main():
     start = PERIOD_START - timedelta(days=START_BUFFER_DAYS)
     period_end = args.end_date or PERIOD_END
     tasks, plan = build_tasks(start, period_end, today)
-    print(f"[INFO] Сегодня {today} (UTC). Период {start} .. {period_end}. "
+    log.info(f"[INFO] Сегодня {today} (UTC). Период {start} .. {period_end}. "
           f"Open-Meteo доступен до {plan['openmeteo_end']}, METAR до {plan['metar_end']}.")
     if plan["openmeteo_end"] < period_end:
-        print(f"[INFO] Архив Open-Meteo отстаёт: часы после {plan['openmeteo_end']} "
+        log.info(f"[INFO] Архив Open-Meteo отстаёт: часы после {plan['openmeteo_end']} "
               f"догрузятся повторным запуском (погода не «протухает», в отличие от рейсов).")
 
     if not args.import_only:
@@ -506,7 +509,7 @@ def main():
         if args.dry_run:
             return 0
         if not ok:
-            print("[ВНИМАНИЕ] Сбор завершён не полностью. Импортируем то, что есть в кэше.")
+            log.warning("[ВНИМАНИЕ] Сбор завершён не полностью. Импортируем то, что есть в кэше.")
 
     hourly_by_icao, metar_by_icao = {}, {}
     for ap in AIRPORTS:
@@ -517,21 +520,21 @@ def main():
         report_metar(icao, metar_by_icao[icao])
 
     if not any(hourly_by_icao.values()) and not any(metar_by_icao.values()):
-        print("[ОШИБКА] В кэше нет данных, импортировать нечего.")
+        log.error("[ОШИБКА] В кэше нет данных, импортировать нечего.")
         return 1
 
-    print("[MONGO] Загрузка в базу...")
+    log.info("[MONGO] Загрузка в базу...")
     save_to_mongo(hourly_by_icao, metar_by_icao, reset=args.reset_weather)
 
     if args.export_csv:
-        print("[CSV] Выгрузка...")
+        log.info("[CSV] Выгрузка...")
         for ap in AIRPORTS:
             icao = ap["icao"]
             export_csv(args.export_csv, f"weather_{ap['name'].lower()}_2026.csv", hourly_by_icao[icao],
                        ["icao", "airport", "hour_utc"] + HOURLY_VARIABLES)
             export_csv(args.export_csv, f"metar_{icao.lower()}_2026.csv", metar_by_icao[icao],
                        ["station", "valid", "hour_utc"] + METAR_NUMERIC + METAR_TEXT)
-    print("=== ГОТОВО ===")
+    log.info("=== ГОТОВО ===")
     return 0
 
 

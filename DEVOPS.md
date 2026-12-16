@@ -29,10 +29,11 @@ docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,1
 
 ## Пайплайн CI/CD (`.github/workflows/ci.yml`)
 
-`lint → build → test → bench → security → release`
+`commit-lint → lint → build → test → bench → security → release`
 
 | Job | Что делает |
 |---|---|
+| `commit-lint` | `scripts/ci/check_commits.sh`: проверка сообщений коммитов и заголовка Pull Request на соответствие Conventional Commits |
 | `lint` | ruff (Python), cppcheck (C++), ShellCheck (Bash), Hadolint (Dockerfile) |
 | `build-test-cpp` | CMake Release с `-DFDA_NATIVE=OFF`, юнит-тесты CTest (MPI, 2 процесса), артефакт `cpp-build` |
 | `test-python` | pytest (`tests/`) |
@@ -95,6 +96,5 @@ docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,1
 
 - CI не собирает Windows-версию (`.dll`, `FDA-Analyzer.exe`): для неё нужен MS-MPI на раннере.
 - Масштабирование по числу потоков OpenMP в CI не измеряется: воркер `FDA_web_app.py` исключён из текущей версии.
-- Модуль `FDA_logging.py` готов, но скрипты сбора пока выводят сообщения через `print`.
 - Hadolint выдаёт предупреждения DL3008 (закрепление версий пакетов в `apt-get`); они не блокируют пайплайн.
 - В CI не выполняется реальный сбор данных из AeroDataBox: проверяется только запуск контейнеров и загрузка библиотеки.
