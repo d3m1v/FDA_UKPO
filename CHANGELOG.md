@@ -8,6 +8,9 @@
 - Тесты модуля логирования `tests/test_logging.py`.
 - Веб-интерфейс на Streamlit (`python/FDA_streamlit_app.py`) и его контейнеризация: `Dockerfile.streamlit`, `requirements-streamlit.txt`, сервис `streamlit` под профилем `ui` в `docker-compose.yml`.
 - Проверка образа Streamlit в CI: Hadolint, Trivy и smoke-тест.
+- Скрипт деплоя `scripts/deploy.sh`: загрузка образов `mongo` и `streamlit` из GHCR, запуск с проверкой готовности и автоматический откат на предыдущую версию при ошибке.
+- Job `deploy` в CI/CD: запуск на self-hosted runner (`fda-deploy`) в окружении `production` по тегу `v*.*.*` при переменной `FDA_DEPLOY_ENABLED=true`.
+- Публикация образа `streamlit` в GHCR при релизе (вместе с `analysis` и `collector-weather`).
 
 ### Changed
 - Сборщики данных (`FDA_flights_data_collection.py`, `FDA_weather_data_collection.py`) переведены с `print` на модуль `FDA_logging`.

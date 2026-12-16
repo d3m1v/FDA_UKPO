@@ -18,7 +18,7 @@
 - **Бенчмарк**: сравнение C++, NumPy и чистого Python по времени, ускорению и точности.
 - **Графики и отчёты** (`.png`, `.pdf`, `.svg`).
 - **Графическое приложение FDA Analyzer** (Tkinter + matplotlib) с импортом собственных CSV и сборка в `.exe` (PyInstaller).
-- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков и анализатора; пайплайн GitHub Actions с тестами, бенчмарком, сканированием уязвимостей и автоматическим релизом по тегу.
+- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков, анализатора и Streamlit; пайплайн GitHub Actions с тестами, бенчмарком, сканированием уязвимостей, релизом по тегу и автоматическим деплоем на self-hosted runner с откатом.
 - **Веб-интерфейс на Streamlit** (`FDA_streamlit_app.py`) для просмотра результатов и графиков в браузере (запускается в Docker, порт `8501`).
 
 ## Структура репозитория
@@ -32,7 +32,7 @@
 ├── dataset/                   синтетические примеры датасетов для проверки анализа
 ├── structure/                 диаграммы архитектуры (draw.io, UML)
 ├── tests/                     дымовые тесты Python-части (pytest)
-├── scripts/                   скрипты CI и выпуска релиза
+├── scripts/                   скрипты CI, деплоя и выпуска релиза
 ├── .github/workflows/         пайплайн CI/CD (ci.yml)
 ├── Dockerfile.analysis        образ анализатора (C++ + Python)
 ├── Dockerfile.collector       образ сборщиков данных
@@ -118,6 +118,8 @@ docker compose --profile collect run --rm collector-flights
 docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,168
 docker compose --profile ui up -d --wait streamlit
 # интерфейс будет доступен по адресу http://localhost:8501
+bash scripts/deploy.sh 1.1.0
+# деплой версии на настроенный сервер (см. DEVOPS.md)
 ```
 
 Результаты появляются в `./results`, графики в `./plots`. Подробности, состав контейнеров и описание CI/CD: [DEVOPS.md](DEVOPS.md).

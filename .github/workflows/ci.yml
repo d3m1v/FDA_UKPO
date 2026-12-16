@@ -52,6 +52,7 @@ jobs:
         run: pip install ruff==0.8.4 && ruff check python/ tests/ scripts/
       - name: cppcheck (C++)
         run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
           sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck
           cppcheck --enable=warning,performance,portability --error-exitcode=1 \
                    --inline-suppr -I cpp/include cpp/src
@@ -80,7 +81,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Установка зависимостей
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libopenmpi-dev openmpi-bin
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/azure-cli.list
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libopenmpi-dev openmpi-bin
       - name: Сборка
         run: |
           start=$(date +%s)
@@ -116,7 +119,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "${{ env.PYTHON_VERSION }}", cache: pip}
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
         with: {name: cpp-build, path: .}
@@ -261,3 +266,26 @@ jobs:
             artifacts/metrics/metrics.csv
             artifacts/security-reports/**
             artifacts/cpp-build/cpp/build/**/libaviation_analysis.so
+
+  # ----------------------------------- 7. деплой на машину с self-hosted runner
+  # Включается переменной репозитория FDA_DEPLOY_ENABLED=true (Settings -> Variables)
+  # и защищается окружением production (Settings -> Environments -> Required reviewers).
+  deploy:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.FDA_DEPLOY_ENABLED == 'true'
+    needs: release
+    runs-on: [self-hosted, fda-deploy]
+    environment:
+      name: production
+      url: http://127.0.0.1:8501
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Вход в GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Деплой с проверкой и откатом
+        run: |
+          OWNER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          export FDA_IMAGE_PREFIX="ghcr.io/${OWNER}/flight-delay"
+          bash scripts/deploy.sh "${GITHUB_REF_NAME#v}"
