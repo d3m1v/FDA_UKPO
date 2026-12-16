@@ -24,13 +24,23 @@ RUN ctest --test-dir build --output-on-failure
 # ---------- Стадия 3: рабочий образ ----------
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
-RUN find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
+
+# Удаляем старый sources.list и все файлы в sources.list.d, кроме основного ubuntu.sources
+RUN rm -f /etc/apt/sources.list && \
+    find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+
+# Настраиваем повторные попытки и таймауты для apt (помогает при нестабильных зеркалах)
+RUN printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' > /etc/apt/apt.conf.d/80-retries
+
+# Обновляем список пакетов с повторными попытками
+RUN for i in 1 2 3; do \
+      apt-get update && break || sleep 10; \
+    done && \
+    apt-get install -y --no-install-recommends \
        python3 python3-numpy python3-pandas python3-matplotlib python3-pymongo python3-requests \
-       openmpi-bin libgomp1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin fda
+       openmpi-bin libgomp1 && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin fda
 WORKDIR /app/python
 COPY --from=build /out/libaviation_analysis.so /opt/fda/lib/libaviation_analysis.so
 COPY python/ /app/python/
