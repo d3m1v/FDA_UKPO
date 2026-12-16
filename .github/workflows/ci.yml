@@ -21,6 +21,26 @@ env:
   TRIVY_VERSION: v0.69.3                   # последняя проверенная безопасная версия (GHSA-69fq-xp46-6x23)
 
 jobs:
+  # ------------------------------------------------ 0. сообщения коммитов
+  commit-lint:
+    if: github.event_name == 'pull_request' || github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Conventional Commits
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            bash scripts/ci/check_commits.sh "origin/${{ github.base_ref }}..HEAD" "$PR_TITLE"
+          elif [ -n "$EVENT_BEFORE" ] && [ "${EVENT_BEFORE//0/}" != "" ]; then
+            bash scripts/ci/check_commits.sh "$EVENT_BEFORE..${{ github.sha }}"
+          else
+            echo "Новая ветка без базового коммита: проверка пропущена"
+          fi
+
   # ---------------------------------------------------------------- 1. lint
   lint:
     runs-on: ubuntu-24.04
@@ -36,7 +56,7 @@ jobs:
           cppcheck --enable=warning,performance,portability --error-exitcode=1 \
                    --inline-suppr -I cpp/include cpp/src
       - name: ShellCheck (Bash)
-        run: shellcheck --severity=warning scripts/*.sh scripts/ci/*.sh
+        run: shellcheck --severity=warning scripts/*.sh scripts/ci/*.sh .githooks/commit-msg
       - name: Hadolint (analysis)
         uses: hadolint/hadolint-action@v3.1.0
         with:

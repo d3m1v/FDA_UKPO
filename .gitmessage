@@ -1,0 +1,4 @@
+# <тип>(<область>): <описание>        например: feat(ui): add Streamlit dashboard
+#
+# Типы: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+# В теле: что и зачем изменено; закрытие задачи - строка "Closes #N".
