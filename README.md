@@ -18,7 +18,7 @@
 - **Бенчмарк**: сравнение C++, NumPy и чистого Python по времени, ускорению и точности.
 - **Графики и отчёты** (`.png`, `.pdf`, `.svg`).
 - **Графическое приложение FDA Analyzer** (Tkinter + matplotlib) с импортом собственных CSV и сборка в `.exe` (PyInstaller).
-- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков, анализатора и Streamlit; пайплайн GitHub Actions с тестами, бенчмарком, сканированием уязвимостей, релизом по тегу и автоматическим деплоем на self-hosted runner с откатом.
+- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков, анализатора и Streamlit; пайплайны GitHub Actions (`.github/workflows/ci.yml`) и GitLab CI (`.gitlab-ci.yml`) с тестами, бенчмарком, сканированием уязвимостей, релизом по тегу и деплоем на self-hosted runner с откатом.
 - **Веб-интерфейс на Streamlit** (`FDA_streamlit_app.py`) для просмотра результатов и графиков в браузере (запускается в Docker, порт `8501`).
 
 ## Структура репозитория
@@ -34,6 +34,7 @@
 ├── tests/                     дымовые тесты Python-части (pytest)
 ├── scripts/                   скрипты CI, деплоя и выпуска релиза
 ├── .github/workflows/         пайплайн CI/CD (ci.yml)
+├── .gitlab-ci.yml             пайплайн GitLab CI/CD
 ├── Dockerfile.analysis        образ анализатора (C++ + Python)
 ├── Dockerfile.collector       образ сборщиков данных
 ├── docker-compose.yml         MongoDB, сборщики, анализатор

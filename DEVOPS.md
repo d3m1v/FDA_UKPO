@@ -53,6 +53,16 @@ docker compose --profile ui up -d --wait streamlit
 
 Версии сторонних GitHub Actions закреплены. После компрометации тегов `aquasecurity/trivy-action` в марте 2026 года используется проверенная версия `v0.36.0`.
 
+### GitLab CI/CD (`.gitlab-ci.yml`)
+
+Добавлен эквивалентный пайплайн для GitLab CI со стадиями `lint → build → bench → security → release → deploy`:
+- `lint`: `commit-lint` (в MR), Ruff, cppcheck, ShellCheck, Hadolint (включая `Dockerfile.streamlit`);
+- `build`: сборка C++ (`-DFDA_NATIVE=OFF`) с тестами CTest/MPI и `pytest`;
+- `bench`: бенчмарк и формирование `metrics.csv`;
+- `security`: Docker-in-Docker, сборка трёх образов, Trivy (fs и образы), гейт на CRITICAL, smoke-тест `mongo`/`analysis`/`streamlit` и Docker Bench for Security (без `sudo`);
+- `release`: по тегу `vX.Y.Z` — публикация образов в GitLab Container Registry и создание GitLab Release;
+- `deploy`: ручной запуск по тегу при `FDA_DEPLOY_ENABLED=true` на runner с тегом `fda-deploy` (окружение `production`).
+
 ## Выпуск релиза
 
 1. Обновить `CHANGELOG.md`: в разделе `## [X.Y.Z] - ГГГГ-ММ-ДД` перечислить изменения. Этот раздел станет текстом релиза.
@@ -98,10 +108,10 @@ docker compose --profile ui up -d --wait streamlit
 | Практика | Реализация |
 |---|---|
 | Version control | Git, Issues и ветки под задачи (`Closes #N`), Conventional Commits, SemVer-теги `vX.Y.Z`, `CHANGELOG.md`, `CONTRIBUTING.md` |
-| IaC | `docker-compose.yml`, `Dockerfile.*`, `.env.example`, `.github/workflows/ci.yml` |
+| IaC | `docker-compose.yml`, `Dockerfile.*`, `.env.example`, `.github/workflows/ci.yml`, `.gitlab-ci.yml` |
 | Контейнеризация | multi-stage сборка, непривилегированный пользователь, `read_only`, `cap_drop: ALL`, healthcheck |
-| CI | lint, сборка, тесты, бенчмарк и проверки безопасности на каждый push и Pull Request |
-| CD | публикация образов в GHCR, GitHub Release и автоматический деплой по тегу на self-hosted runner с healthcheck и откатом |
+| CI | lint, сборка, тесты, бенчмарк и проверки безопасности на каждый push и Pull Request (GitHub Actions и GitLab CI) |
+| CD | публикация образов в GHCR / GitLab Container Registry, GitHub Release / GitLab Release и автоматический/ручной деплой по тегу с healthcheck и откатом |
 | Управление секретами | `.env` в `.gitignore`, в Git только `.env.example` без значений; ключ `RAPIDAPI_KEY` в CI не нужен (реальный сбор данных там не выполняется); публикация образов через встроенный `GITHUB_TOKEN`; поиск секретов в Trivy |
 | Артефакты | `metrics.csv`, отчёты Trivy и Docker Bench, `libaviation_analysis.so` |
 | Сканирование уязвимостей | Trivy (файлы, образы), Docker Bench for Security |
@@ -112,10 +122,9 @@ docker compose --profile ui up -d --wait streamlit
 
 План согласован с преподавателем как ориентир; итоговая реализация отличается:
 
-1. **CI/CD.** Вместо GitLab CI использован GitHub Actions (артефакты — Actions artifacts).
-2. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
-3. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
-4. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
+1. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
+2. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
+3. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
 
 ## Известные ограничения
 
@@ -125,3 +134,4 @@ docker compose --profile ui up -d --wait streamlit
 - В CI не выполняется реальный сбор данных из AeroDataBox: проверяется только запуск контейнеров и загрузка библиотеки.
 - Job `deploy` требует настроенного self-hosted раннера с меткой `fda-deploy` и переменной `FDA_DEPLOY_ENABLED=true`; по умолчанию деплой не выполняется.
 - Автоматический деплой поднимает только `mongo` и `streamlit` (веб-интерфейс); сборщики и анализатор запускаются вручную/по требованию.
+- Пайплайн `.gitlab-ci.yml` требует наличия проекта в GitLab и (для стадии `deploy`) зарегистрированного runner с тегом `fda-deploy`.

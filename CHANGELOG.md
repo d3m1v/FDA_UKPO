@@ -11,11 +11,15 @@
 - Скрипт деплоя `scripts/deploy.sh`: загрузка образов `mongo` и `streamlit` из GHCR, запуск с проверкой готовности и автоматический откат на предыдущую версию при ошибке.
 - Job `deploy` в CI/CD: запуск на self-hosted runner (`fda-deploy`) в окружении `production` по тегу `v*.*.*` при переменной `FDA_DEPLOY_ENABLED=true`.
 - Публикация образа `streamlit` в GHCR при релизе (вместе с `analysis` и `collector-weather`).
+- Пайплайн GitLab CI (`.gitlab-ci.yml`), повторяющий проверки GitHub Actions: `lint → build → bench → security → release → deploy`, с публикацией образов в GitLab Container Registry, созданием GitLab Release и ручным деплоем на runner с тегом `fda-deploy`.
 
 ### Changed
 - Сборщики данных (`FDA_flights_data_collection.py`, `FDA_weather_data_collection.py`) переведены с `print` на модуль `FDA_logging`.
 - Анализатор `python/FDA_main_analyzer.py` переведён с `print` на модуль `FDA_logging`.
 - В `.gitignore` добавлена папка `data/` с локальными результатами анализа.
+
+### Fixed
+- `scripts/ci/docker_bench.sh`: Docker Bench for Security запускается без `sudo` (от текущего/root-пользователя в контейнере CI).
 
 ## [1.0.0] - 2026-11-29
 ### Added
