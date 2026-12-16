@@ -3,6 +3,12 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версионирование: [SemVer](https://semver.org/lang/ru/).
 
 ## [Unreleased]
+### Added
+- Скрипт `scripts/tools/prints_to_logging.py` для AST-замены `print` на логгер.
+- Тесты модуля логирования `tests/test_logging.py`.
+
+### Changed
+- Сборщики данных (`FDA_flights_data_collection.py`, `FDA_weather_data_collection.py`) переведены с `print` на модуль `FDA_logging`.
 
 ## [1.0.0] - 2026-11-29
 ### Added
