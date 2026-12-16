@@ -67,6 +67,11 @@ jobs:
         with:
           dockerfile: Dockerfile.collector
           failure-threshold: error
+      - name: Hadolint (streamlit)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile.streamlit
+          failure-threshold: error
 
   # ------------------------------------------------- 2. build + 3. test (C++)
   build-test-cpp:
@@ -145,7 +150,7 @@ jobs:
           cp .env.example .env
           mkdir -p reports
       - name: Сборка образов
-        run: docker compose --profile analyze --profile collect build
+        run: docker compose --profile analyze --profile collect --profile ui build
       - name: Trivy fs (уязвимости, секреты, misconfig)
         uses: aquasecurity/trivy-action@v0.35.0
         with:
@@ -179,6 +184,17 @@ jobs:
           format: table
           output: reports/trivy-collector.txt
           exit-code: "0"
+      - name: Trivy image (streamlit)
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: fda-streamlit:ci
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          output: reports/trivy-streamlit.txt
+          exit-code: "0"
       - name: Гейт - падать при CRITICAL с доступным исправлением
         uses: aquasecurity/trivy-action@v0.35.0
         with:
@@ -194,12 +210,15 @@ jobs:
           docker compose --profile analyze run --rm analysis --help
           docker compose --profile analyze run --rm --entrypoint python3 analysis \
             -c "import ctypes,os; ctypes.CDLL(os.environ['FDA_LIB']); print('libaviation_analysis.so загружена')"
+          docker compose --profile ui up -d --wait streamlit
+          docker compose --profile ui exec -T streamlit python -c \
+            "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health').read())"
           bash scripts/ci/collect_container_stats.sh reports/container_stats.csv
       - name: Docker Bench for Security
         run: bash scripts/ci/docker_bench.sh reports/docker-bench
       - name: Остановка
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile ui down -v
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -232,8 +251,8 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           cp .env.example .env
           export FDA_IMAGE_PREFIX="ghcr.io/${OWNER}/flight-delay" FDA_TAG="${VERSION}"
-          docker compose --profile analyze --profile collect build
-          docker compose --profile analyze --profile collect push analysis collector-weather
+          docker compose --profile analyze --profile collect --profile ui build
+          docker compose --profile analyze --profile collect --profile ui push analysis collector-weather streamlit
       - name: GitHub Release
         uses: softprops/action-gh-release@v2
         with:
