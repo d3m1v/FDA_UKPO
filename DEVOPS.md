@@ -31,7 +31,7 @@ docker compose --profile ui up -d --wait streamlit
 
 ## Пайплайн CI/CD (`.github/workflows/ci.yml`)
 
-`commit-lint → lint → build → test → bench → security → release → deploy`
+`commit-lint → lint → build → test → bench → security → windows-dist → release → deploy`
 
 | Job | Что делает |
 |---|---|
@@ -43,13 +43,15 @@ docker compose --profile ui up -d --wait streamlit
 | `security` | сборка образов, Trivy (файлы репозитория и три образа), гейт на CRITICAL с доступным исправлением, smoke-тест compose и streamlit, Docker Bench for Security, снимок ресурсов контейнеров |
 | `release` | только по тегу `vX.Y.Z`: публикация образов analysis, collector-weather и streamlit в GHCR и GitHub Release |
 | `deploy` | только по тегу `vX.Y.Z` и при `FDA_DEPLOY_ENABLED=true`: запуск `scripts/deploy.sh` на self-hosted раннере `[self-hosted, fda-deploy]` в окружении `production`, деплой `mongo` и `streamlit` с healthcheck и откатом |
+| `windows-dist` | сборка Windows-дистрибутива (MSVC, MS-MPI, PyInstaller), проверка `fda-cli info`, упаковка артефакта `windows-dist` и `FDA-Analyzer-X.Y.Z-windows-x64.zip` |
 
 Пайплайн запускается на каждый push в `main`, на Pull Request и по тегам `v*.*.*`.
 
 Артефакты прогона:
 - `cpp-build` — собранная библиотека и лог тестов;
 - `metrics` — `metrics.csv` и `benchmark_*.csv`;
-- `security-reports` — отчёты Trivy, Docker Bench и `container_stats.csv`.
+- `security-reports` — отчёты Trivy, Docker Bench и `container_stats.csv`;
+- `windows-dist` — Windows-дистрибутив (`FDA-Analyzer.exe`, `fda-cli.exe`, DLL, примеры и результаты автора).
 
 Версии сторонних GitHub Actions закреплены. После компрометации тегов `aquasecurity/trivy-action` в марте 2026 года используется проверенная версия `v0.36.0`.
 
@@ -76,7 +78,7 @@ docker compose --profile ui up -d --wait streamlit
 
    В Linux, macOS и Git Bash то же делает `scripts/release.sh 1.0.0` (дополнительно проверяет чистоту дерева и наличие раздела в CHANGELOG).
 4. Job `release` опубликует образы `ghcr.io/<владелец>/flight-delay-analysis:X.Y.Z`, `ghcr.io/<владелец>/flight-delay-collector:X.Y.Z` и `ghcr.io/<владелец>/flight-delay-streamlit:X.Y.Z`, создаст GitHub Release и приложит `metrics.csv`, отчёты безопасности и `libaviation_analysis.so`. Если в настройках репозитория задана переменная `FDA_DEPLOY_ENABLED=true`, после `release` автоматически запускается job `deploy`, который развернёт версию `X.Y.Z` (`mongo` и `streamlit`) на self-hosted раннере (см. раздел «Деплой на self-hosted runner»).
-5. Windows-дистрибутив собирается локально и прикрепляется к релизу вручную: `python FDA_build_dist.py ...` (см. README), затем Releases → Edit → Attach binaries → `dist/FDA-Analyzer.zip`.
+5. Windows-дистрибутив собирается автоматически в job `windows-dist` и прикрепляется к релизу как `FDA-Analyzer-X.Y.Z-windows-x64.zip` (внутри — `FDA-Analyzer.exe`, `fda-cli.exe`, `aviation_analysis.dll`, учебные примеры и результаты автора). При необходимости его можно собрать локально: `python FDA_build_dist.py ...` (см. README).
 
 Если публикация образов завершилась ошибкой доступа, проверьте Settings → Actions → General → Workflow permissions (нужно Read and write). Чтобы образы мог скачать любой пользователь, сделайте пакеты публичными в настройках пакета.
 
@@ -128,8 +130,6 @@ docker compose --profile ui up -d --wait streamlit
 
 ## Известные ограничения
 
-- CI не собирает Windows-версию (`.dll`, `FDA-Analyzer.exe`): для неё нужен MS-MPI на раннере.
-- Масштабирование по числу потоков OpenMP в CI не измеряется: воркер `FDA_web_app.py` исключён из текущей версии.
 - Hadolint выдаёт предупреждения DL3008 (закрепление версий пакетов в `apt-get`); они не блокируют пайплайн.
 - В CI не выполняется реальный сбор данных из AeroDataBox: проверяется только запуск контейнеров и загрузка библиотеки.
 - Job `deploy` требует настроенного self-hosted раннера с меткой `fda-deploy` и переменной `FDA_DEPLOY_ENABLED=true`; по умолчанию деплой не выполняется.
