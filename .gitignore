@@ -242,6 +242,7 @@ rolling_summary_*.csv
 rolling_*_w*_*.csv
 run_info.json
 benchmark_*.csv
+data/
 
 # Рабочая папка приложения (переменная FDA_HOME) и собранный дистрибутив
 FDA_Analyzer/
