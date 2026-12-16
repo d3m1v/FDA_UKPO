@@ -37,7 +37,7 @@
 ├── .gitlab-ci.yml             пайплайн GitLab CI/CD
 ├── Dockerfile.analysis        образ анализатора (C++ + Python)
 ├── Dockerfile.collector       образ сборщиков данных
-├── docker-compose.yml         MongoDB, сборщики, анализатор
+├── docker-compose.yml         MongoDB, сборщики, анализатор и Streamlit
 ├── .env.example               шаблон переменных окружения
 ├── requirements.txt           зависимости Python
 ├── CHANGELOG.md               
@@ -175,8 +175,8 @@ python FDA_build_dist.py --lib ..\cpp\build\Release\aviation_analysis.dll ^
                          --author-results results --author-benchmark benchmarks\benchmark_XXXX.csv
 ```
 
-В CI дистрибутив собирается автоматически в job `windows-dist` и прикрепляется к релизу как `FDA-Analyzer-X.Y.Z-windows-x64.zip`. Локальная сборка ниже нужна для проверки или ручной сборки вне CI.
 Результат: `dist/FDA-Analyzer/` и `dist/FDA-Analyzer.zip`. Для проверки путей без PyInstaller используйте `--dry-run`.
+В CI дистрибутив собирается автоматически в job `windows-dist` и прикрепляется к релизу как `FDA-Analyzer-X.Y.Z-windows-x64.zip`. Локальная сборка ниже нужна для проверки или ручной сборки вне CI.
 
 ## Данные
 

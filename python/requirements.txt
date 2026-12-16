@@ -1,0 +1,5 @@
+numpy>=1.26
+pandas>=2.2
+matplotlib>=3.8
+# tkinter входит в установщик Python с python.org (на Linux: sudo apt install python3-tk)
+# pymongo>=4.6        # только для FDA_main_analyzer.py при чтении из MongoDB; приложению с CSV он не нужен
