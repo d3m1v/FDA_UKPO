@@ -231,11 +231,70 @@ jobs:
           path: reports
           retention-days: 90
 
+  # ------------------------- Windows-дистрибутив FDA-Analyzer (по тегу и вручную)
+  # Запуск без тега: Actions -> CI -> Run workflow (удобно для отладки сборки).
+  windows-dist:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ env.PYTHON_VERSION }}", cache: pip}
+      - name: Проверка файлов сборки дистрибутива
+        shell: pwsh
+        run: |
+          foreach ($f in 'python/FDA_analyzer.spec', 'python/README_DIST.md') {
+            if (-not (Test-Path $f)) { throw "Не найден $f: скопируйте его из репозитория flight-delay-analysis" }
+          }
+          foreach ($f in 'release_data/author_results', 'release_data/benchmark.csv') {
+            if (-not (Test-Path $f)) { Write-Warning "Нет $f: в дистрибутиве не будет результатов автора / бенчмарка" }
+          }
+      - name: Установка MS-MPI (runtime и SDK)
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/microsoft/Microsoft-MPI/releases/download/v10.1.1'
+          Invoke-WebRequest "$base/msmpisetup.exe" -OutFile msmpisetup.exe
+          Start-Process -FilePath .\msmpisetup.exe -ArgumentList '-unattend' -Wait
+          Invoke-WebRequest "$base/msmpisdk.msi" -OutFile msmpisdk.msi
+          Start-Process -FilePath msiexec.exe -ArgumentList '/i msmpisdk.msi /quiet /qn' -Wait
+          "MSMPI_BIN=C:\Program Files\Microsoft MPI\Bin\" >> $env:GITHUB_ENV
+          "MSMPI_INC=C:\Program Files (x86)\Microsoft SDKs\MPI\Include\" >> $env:GITHUB_ENV
+          "MSMPI_LIB64=C:\Program Files (x86)\Microsoft SDKs\MPI\Lib\x64\" >> $env:GITHUB_ENV
+          if (-not (Test-Path 'C:\Windows\System32\msmpi.dll')) { throw 'msmpi.dll не установлена' }
+      - name: Сборка и тесты C++ (MSVC)
+        shell: pwsh
+        run: |
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build --config Release
+          ctest --test-dir cpp/build -C Release --output-on-failure --no-tests=error
+      - name: Зависимости для PyInstaller
+        shell: pwsh
+        run: pip install -r requirements.txt pyinstaller
+      - name: Сборка дистрибутива
+        shell: pwsh
+        working-directory: python
+        run: |
+          $buildArgs = @('FDA_build_dist.py', '--lib', '..\cpp\build\Release\aviation_analysis.dll', '--extra-dll', 'C:\Windows\System32\msmpi.dll')
+          if (Test-Path '..\release_data\author_results') { $buildArgs += @('--author-results', '..\release_data\author_results') }
+          if (Test-Path '..\release_data\benchmark.csv') { $buildArgs += @('--author-benchmark', '..\release_data\benchmark.csv') }
+          python @buildArgs
+      - name: Имя архива
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { 'dev' }
+          Copy-Item python\dist\FDA-Analyzer.zip "FDA-Analyzer-$version-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: FDA-Analyzer-*-windows-x64.zip
+          retention-days: 90
+
   # ------------------------------------------ 6. CD: релиз по тегу vX.Y.Z
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    needs: [build-test-cpp, test-python, bench, security]
+    needs: [build-test-cpp, test-python, bench, security, windows-dist]
     permissions:
       contents: write
       packages: write
@@ -266,6 +325,7 @@ jobs:
             artifacts/metrics/metrics.csv
             artifacts/security-reports/**
             artifacts/cpp-build/cpp/build/**/libaviation_analysis.so
+            artifacts/windows-dist/*.zip
 
   # ----------------------------------- 7. деплой на машину с self-hosted runner
   # Включается переменной репозитория FDA_DEPLOY_ENABLED=true (Settings -> Variables)
