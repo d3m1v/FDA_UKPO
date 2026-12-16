@@ -18,6 +18,7 @@ env:
   PYTHON_VERSION: "3.12"
   OMPI_MCA_rmaps_base_oversubscribe: "1"   # MPI-тесты на раннерах с малым числом ядер
   FDA_TAG: ci
+  TRIVY_VERSION: v0.69.3                   # последняя проверенная безопасная версия (GHSA-69fq-xp46-6x23)
 
 jobs:
   # ---------------------------------------------------------------- 1. lint
@@ -36,7 +37,7 @@ jobs:
                    --inline-suppr -I cpp/include cpp/src
       - name: ShellCheck (Bash)
         run: shellcheck --severity=warning scripts/*.sh scripts/ci/*.sh
-      - name: Hadolint (Dockerfile)
+      - name: Hadolint (analysis)
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile.analysis
@@ -126,8 +127,9 @@ jobs:
       - name: Сборка образов
         run: docker compose --profile analyze --profile collect build
       - name: Trivy fs (уязвимости, секреты, misconfig)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret,misconfig
@@ -136,8 +138,9 @@ jobs:
           output: reports/trivy-fs.txt
           exit-code: "0"
       - name: Trivy image (analysis)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           image-ref: fda-analysis:ci
           scanners: vuln,secret
           severity: CRITICAL,HIGH
@@ -146,8 +149,9 @@ jobs:
           output: reports/trivy-analysis.txt
           exit-code: "0"
       - name: Trivy image (collector)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           image-ref: fda-collector:ci
           scanners: vuln,secret
           severity: CRITICAL,HIGH
@@ -156,8 +160,9 @@ jobs:
           output: reports/trivy-collector.txt
           exit-code: "0"
       - name: Гейт - падать при CRITICAL с доступным исправлением
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           image-ref: fda-analysis:ci
           scanners: vuln
           severity: CRITICAL
