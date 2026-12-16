@@ -21,6 +21,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from FDA_logging import get_logger
+
+log = get_logger("fda.analyzer")
 
 # ==============================================================================
 # 1. КОНФИГУРАЦИЯ
@@ -138,7 +141,7 @@ class HpcBackend:
                 self.lib, self.path = ctypes.CDLL(str(path)), path
                 break
             except OSError as e:
-                print(f"[WARNING] Не удалось загрузить {path}: {e}")
+                log.info(f"[WARNING] Не удалось загрузить {path}: {e}")
         if self.lib is None:
             raise LibraryError("C++ библиотека не найдена (искали aviation_analysis в cpp/build и рядом). "
                                "Соберите: cd cpp && cmake -B build && cmake --build build "
@@ -250,17 +253,17 @@ def select_backends(args):
     """Возвращает (основной бэкенд, эталон для --verify или None)."""
     if args.backend == "python":
         if args.verify:
-            print("[WARNING] --verify при --backend python нечего сверять, флаг игнорируется")
+            log.info("[WARNING] --verify при --backend python нечего сверять, флаг игнорируется")
         return PythonBackend(), None
     try:
         hpc = HpcBackend(args.lib)
     except LibraryError as e:
         if args.backend == "hpc":
-            print(f"[ERROR] {e}")
+            log.info(f"[ERROR] {e}")
             raise SystemExit(1)
-        print(f"[WARNING] {e}\n          Продолжаю на Python-реализации (--backend python).")
+        log.info(f"[WARNING] {e}\n          Продолжаю на Python-реализации (--backend python).")
         return PythonBackend(), None
-    print(f"[INFO] Загружена HPC-библиотека: {hpc.path}")
+    log.info(f"[INFO] Загружена HPC-библиотека: {hpc.path}")
     return hpc, (PythonBackend() if args.verify else None)
 
 
@@ -386,7 +389,7 @@ def load_flights_hourly(db, icao, t0, t1, args):
     try:
         return flights_frame_to_hourly(pd.DataFrame(docs), args.delay_field)
     except ValueError:
-        print(f"[ERROR] В коллекции flights нет поля {args.delay_field}. Пересоберите рейсы из кэша: "
+        log.info(f"[ERROR] В коллекции flights нет поля {args.delay_field}. Пересоберите рейсы из кэша: "
               f"python FDA_flights_data_collection.py --import-only --reset-flights")
         raise SystemExit(1)
 
@@ -431,19 +434,19 @@ def report_dataset(icao, ds, statuses, t0, t1):
     cancelled, diverted = int(ds["n_cancelled"].sum()), int(ds["n_diverted"].sum())
     completed = int(ds["n_completed"].sum())
     delayed = int(ds["n_delayed15"].sum())
-    print(f"[DATA] {icao}: {t0} .. {t1} UTC, часов {n}: с Open-Meteo {with_weather}, "
+    log.info(f"[DATA] {icao}: {t0} .. {t1} UTC, часов {n}: с Open-Meteo {with_weather}, "
           f"с METAR {with_metar}, с рейсами {with_flights}")
     if total:
-        print(f"[DATA] {icao}: рейсов {total}, выполнено с задержкой в данных {completed}, "
+        log.info(f"[DATA] {icao}: рейсов {total}, выполнено с задержкой в данных {completed}, "
               f"отменено {cancelled} ({100 * cancelled / total:.1f}%), снято с маршрута {diverted}, "
               f"задержка >{DELAY_THRESHOLD_MIN:.0f} мин: {100 * delayed / max(completed, 1):.1f}%")
-        print(f"[DATA] {icao}: статусы: " + ", ".join(f"{k}={v}" for k, v in statuses.most_common()))
+        log.info(f"[DATA] {icao}: статусы: " + ", ".join(f"{k}={v}" for k, v in statuses.most_common()))
     no_weather = int(((ds["n_flights"] > 0) & ~ds[OPENMETEO_FEATURES].notna().all(axis=1)).sum())
     if no_weather:
-        print(f"[CHECK] {icao}: {no_weather} ч с рейсами без погоды Open-Meteo (хвост архива) - "
+        log.info(f"[CHECK] {icao}: {no_weather} ч с рейсами без погоды Open-Meteo (хвост архива) - "
               f"в анализ не попадут; догрузите погоду позже")
     if with_flights and ds["metar_imputed"].sum():
-        print(f"[CHECK] {icao}: часов без видимости METAR {int(ds['metar_imputed'].sum())} - "
+        log.info(f"[CHECK] {icao}: часов без видимости METAR {int(ds['metar_imputed'].sum())} - "
               f"заполнены в C++ (колонка metar_imputed)")
 
 
@@ -484,24 +487,24 @@ def analyze_airport(icao, ds, backend, reference, args, outdir):
     used_features = available_features(ds)
     skipped = [f for f in FEATURES if f not in used_features]
     if skipped:
-        print(f"[CHECK] {icao}: нет данных по признакам {', '.join(skipped)} - они исключены из анализа")
+        log.info(f"[CHECK] {icao}: нет данных по признакам {', '.join(skipped)} - они исключены из анализа")
     for target in TARGETS:
         sel = select_rows(ds, target, args.min_flights, used_features)
         total_hours = int((ds["n_flights"] >= args.min_flights).sum())
-        print(f"[HPC] {icao} {target}: часов в выборке {len(sel)} из {total_hours} активных")
+        log.info(f"[HPC] {icao} {target}: часов в выборке {len(sel)} из {total_hours} активных")
         if len(sel) < MIN_SAMPLE_HOURS:
-            print(f"[WARNING] {icao} {target}: меньше {MIN_SAMPLE_HOURS} часов, пропуск")
+            log.info(f"[WARNING] {icao} {target}: меньше {MIN_SAMPLE_HOURS} часов, пропуск")
             continue
         static_rows += static_correlations(sel, target, used_features)
         features = [f for f in used_features if sel[f].nunique() > 1]
         constant = [f for f in used_features if f not in features]
         if constant:
-            print(f"[CHECK] {icao} {target}: признаки-константы пропущены: {', '.join(constant)}")
+            log.info(f"[CHECK] {icao} {target}: признаки-константы пропущены: {', '.join(constant)}")
         y = sel[target].to_numpy(dtype=np.float64)
 
         for window in args.windows:
             if len(sel) < window + 5:
-                print(f"[WARNING] {icao} {target}: окно {window} ч длиннее выборки, пропуск")
+                log.info(f"[WARNING] {icao} {target}: окно {window} ч длиннее выборки, пропуск")
                 continue
             series = {}
             for feature in features:
@@ -533,16 +536,16 @@ def print_results(icao, static_df, summary_df, windows):
     if static_df.empty:
         return
     fmt = lambda v: f"{v:+.3f}"
-    print(f"\n=== {icao}: корреляция Пирсона за весь период (по активным часам) ===")
-    print(static_df.pivot(index="feature", columns="target", values="pearson")
+    log.info(f"\n=== {icao}: корреляция Пирсона за весь период (по активным часам) ===")
+    log.info(static_df.pivot(index="feature", columns="target", values="pearson")
           .reindex(FEATURES)[[t for t in TARGETS if t in static_df["target"].values]]
           .to_string(float_format=fmt, na_rep="  -  "))
     for window in windows:
         part = summary_df[summary_df["window_h"] == window] if not summary_df.empty else summary_df
         if part.empty:
             continue
-        print(f"\n=== {icao}: средняя скользящая корреляция, окно {window} ч ===")
-        print(part.pivot(index="feature", columns="target", values="mean_r")
+        log.info(f"\n=== {icao}: средняя скользящая корреляция, окно {window} ч ===")
+        log.info(part.pivot(index="feature", columns="target", values="mean_r")
               .reindex(FEATURES)[[t for t in TARGETS if t in part["target"].values]]
               .to_string(float_format=fmt, na_rep="  -  "))
 
@@ -580,22 +583,22 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    print("=" * 70)
-    print(" АНАЛИЗ ПОГОДЫ И ЗАДЕРЖЕК РЕЙСОВ (MongoDB + C++ HPC через ctypes)")
-    print("=" * 70)
+    log.info("=" * 70)
+    log.info(" АНАЛИЗ ПОГОДЫ И ЗАДЕРЖЕК РЕЙСОВ (MongoDB + C++ HPC через ctypes)")
+    log.info("=" * 70)
 
     backend, reference = select_backends(args)
     try:
         from pymongo import MongoClient  # нужен только для режима MongoDB
     except ImportError:
-        print("[ERROR] Для чтения из MongoDB нужен пакет pymongo (pip install pymongo). "
+        log.info("[ERROR] Для чтения из MongoDB нужен пакет pymongo (pip install pymongo). "
               "Для своих CSV-файлов используйте fda_app.py (режим analyze).")
         return 1
     client = MongoClient(get_mongo_uri(), serverSelectionTimeoutMS=5000)
     try:
         client.admin.command("ping")
     except Exception as e:  # noqa: BLE001 - любая ошибка подключения должна давать понятное сообщение
-        print(f"[ERROR] MongoDB недоступна ({get_mongo_uri()}): {e}")
+        log.info(f"[ERROR] MongoDB недоступна ({get_mongo_uri()}): {e}")
         return 1
 
     t0, t1 = utc_bounds(args.start, args.end)
@@ -610,11 +613,11 @@ def main(argv=None):
     done = 0
 
     for icao in airports:
-        print(f"\n--- {icao} ({AIRPORTS[icao]}) ---")
+        log.info(f"\n--- {icao} ({AIRPORTS[icao]}) ---")
         ds, statuses = build_dataset(client, icao, t0, t1, args, backend)
         report_dataset(icao, ds, statuses, t0, t1)
         if int((ds["n_flights"] >= args.min_flights).sum()) < MIN_SAMPLE_HOURS:
-            print(f"[ERROR] {icao}: нет данных о рейсах за период. Запустите FDA_flights_data_collection.py "
+            log.info(f"[ERROR] {icao}: нет данных о рейсах за период. Запустите FDA_flights_data_collection.py "
                   f"(и FDA_weather_data_collection.py для погоды).")
             continue
         columns = (OPENMETEO_FEATURES + ["vsby_mi", "visibility_km", "ceiling_ft", "n_metar", "metar_imputed"]
@@ -633,15 +636,15 @@ def main(argv=None):
 
     if reference is not None and verify_total["calls"]:
         ok = verify_total["mismatch"] == 0
-        print(f"\n[VERIFY] C++ vs Python: {verify_total['calls']} расчётов, макс. расхождение "
+        log.info(f"\n[VERIFY] C++ vs Python: {verify_total['calls']} расчётов, макс. расхождение "
               f"{verify_total['max_abs_diff']:.2e}, значений >1e-6: {verify_total['mismatch']} -> "
               f"{'OK' if ok else 'РАСХОЖДЕНИЕ'}")
     info["calls"], info["seconds"] = backend.calls, round(backend.seconds, 6)
     info["verify"] = verify_total if reference is not None else None
     with open(outdir / "run_info.json", "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=2)
-    print(f"\n[HPC] Бэкенд {backend.name}: {backend.calls} вызовов, {backend.seconds * 1000:.1f} мс чистого счёта")
-    print(f"[OK] Результаты: {outdir.resolve()}" if done else "[ERROR] Нечего анализировать")
+    log.info(f"\n[HPC] Бэкенд {backend.name}: {backend.calls} вызовов, {backend.seconds * 1000:.1f} мс чистого счёта")
+    log.info(f"[OK] Результаты: {outdir.resolve()}" if done else "[ERROR] Нечего анализировать")
     client.close()
     return 0 if done else 1
 
