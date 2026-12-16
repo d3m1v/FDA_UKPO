@@ -27,6 +27,13 @@ RESULT_PATTERNS = ["hourly_dataset_*.csv", "correlations_static_*.csv", "rolling
 LIB_PATTERNS = ["*.dll", "*.so", "*.so.*", "*.dylib"]
 
 
+def _force_utf8():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
 def step(msg):
     print(f"\n=== {msg}")
 
@@ -135,4 +142,5 @@ def main():
 
 
 if __name__ == "__main__":
+    _force_utf8()
     main()

@@ -18,7 +18,7 @@
 - **Бенчмарк**: сравнение C++, NumPy и чистого Python по времени, ускорению и точности.
 - **Графики и отчёты** (`.png`, `.pdf`, `.svg`).
 - **Графическое приложение FDA Analyzer** (Tkinter + matplotlib) с импортом собственных CSV и сборка в `.exe` (PyInstaller).
-- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков, анализатора и Streamlit; пайплайны GitHub Actions (`.github/workflows/ci.yml`) и GitLab CI (`.gitlab-ci.yml`) с тестами, бенчмарком, сканированием уязвимостей, релизом по тегу и деплоем на self-hosted runner с откатом.
+- **Docker и CI/CD**: контейнеры для MongoDB, сборщиков, анализатора и Streamlit; пайплайны GitHub Actions (`.github/workflows/ci.yml`) и GitLab CI (`.gitlab-ci.yml`) с тестами, бенчмарком, сканированием уязвимостей, автосборкой Windows-дистрибутива, релизом по тегу и деплоем на self-hosted runner с откатом.
 - **Веб-интерфейс на Streamlit** (`FDA_streamlit_app.py`) для просмотра результатов и графиков в браузере (запускается в Docker, порт `8501`).
 
 ## Структура репозитория
@@ -64,6 +64,7 @@
 | `FDA_build_dist.py` | Сборка дистрибутива `FDA-Analyzer.exe` |
 | `FDA_logging.py` | Единая настройка логирования (`FDA_LOG_LEVEL`, `FDA_LOG_JSON`) |
 | `FDA_streamlit_app.py` | Веб-интерфейс на Streamlit (запуск в контейнере, профиль `ui`) |
+| `FDA_web_app.py` | Точка входа GUI и CLI (`analyze`, `plots`, `bench`, `examples`, `info`, `worker`) |
 
 Схема взаимодействия модулей: [`structure/diagram.png`](structure/diagram.png) (исходник для draw.io: `structure/diagram.drawio`).
 
@@ -174,6 +175,7 @@ python FDA_build_dist.py --lib ..\cpp\build\Release\aviation_analysis.dll ^
                          --author-results results --author-benchmark benchmarks\benchmark_XXXX.csv
 ```
 
+В CI дистрибутив собирается автоматически в job `windows-dist` и прикрепляется к релизу как `FDA-Analyzer-X.Y.Z-windows-x64.zip`. Локальная сборка ниже нужна для проверки или ручной сборки вне CI.
 Результат: `dist/FDA-Analyzer/` и `dist/FDA-Analyzer.zip`. Для проверки путей без PyInstaller используйте `--dry-run`.
 
 ## Данные
