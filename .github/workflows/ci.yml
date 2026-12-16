@@ -245,10 +245,10 @@ jobs:
         shell: pwsh
         run: |
           foreach ($f in 'python/FDA_analyzer.spec', 'python/README_DIST.md') {
-            if (-not (Test-Path $f)) { throw "Не найден $f: скопируйте его из репозитория flight-delay-analysis" }
+            if (-not (Test-Path $f)) { throw "Не найден ${f}: скопируйте его из репозитория flight-delay-analysis" }
           }
           foreach ($f in 'release_data/author_results', 'release_data/benchmark.csv') {
-            if (-not (Test-Path $f)) { Write-Warning "Нет $f: в дистрибутиве не будет результатов автора / бенчмарка" }
+            if (-not (Test-Path $f)) { Write-Warning "Нет ${f}: в дистрибутиве не будет результатов автора / бенчмарка" }
           }
       - name: Установка MS-MPI (runtime и SDK)
         shell: pwsh
