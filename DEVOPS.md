@@ -53,7 +53,7 @@ docker compose --profile ui up -d --wait streamlit
 - `security-reports` — отчёты Trivy, Docker Bench и `container_stats.csv`;
 - `windows-dist` — Windows-дистрибутив (`FDA-Analyzer.exe`, `fda-cli.exe`, DLL, примеры и результаты автора).
 
-Версии сторонних GitHub Actions закреплены. После компрометации тегов `aquasecurity/trivy-action` в марте 2026 года используется проверенная версия `v0.36.0`.
+Версии сторонних GitHub Actions закреплены. После компрометации тегов `aquasecurity/trivy-action` в марте 2026 года используется проверенная версия `v0.35.0` (Trivy `v0.69.3`, GHSA-69fq-xp46-6x23).
 
 ### GitLab CI/CD (`.gitlab-ci.yml`)
 
@@ -120,13 +120,10 @@ docker compose --profile ui up -d --wait streamlit
 | Мониторинг и логирование | healthcheck, ротация логов контейнеров (`json-file`, 10 МБ × 3), снимок `docker stats` в `container_stats.csv`, модуль `python/FDA_logging.py` (`FDA_LOG_LEVEL`, `FDA_LOG_JSON`) |
 | Документирование | `README.md`, `DEVOPS.md`, `CHANGELOG.md`, `CONTRIBUTING.md` |
 
-## Отличия реализации от плана
-
-План согласован с преподавателем как ориентир; итоговая реализация отличается:
+## Отличия реализации от согласованного плана
 
 1. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
-2. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
-3. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
+2. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
 
 ## Известные ограничения
 
