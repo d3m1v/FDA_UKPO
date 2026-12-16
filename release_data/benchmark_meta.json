@@ -1,0 +1,45 @@
+{
+  "timestamp": "2026-11-01T14:40:57",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "cpu_count": 16,
+  "python": "3.12.10",
+  "numpy": "2.5.3",
+  "omp_num_threads_env": "",
+  "cpp_library": "C:\\MY_PROGRAMS\\FDA\\flight-delay-analysis\\cpp\\build\\Release\\aviation_analysis.dll",
+  "cpp_unavailable": null,
+  "cpp_library_mtime": "2026-10-15T07:15:45",
+  "config": {
+    "sizes": [
+      4344,
+      20000,
+      100000,
+      500000
+    ],
+    "windows": [
+      24,
+      168
+    ],
+    "repeats": 3,
+    "ops": [
+      "rolling_correlation",
+      "preprocess_visibility"
+    ],
+    "impls": [
+      "cpp",
+      "numpy",
+      "python"
+    ],
+    "threads": [
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "pure_python_limit": 5000000,
+    "max_case_seconds": 20.0,
+    "lib": null,
+    "seed": 12345
+  }
+}
