@@ -9,6 +9,7 @@
 | `mongo` | `mongo:7.0` | Хранение данных: БД `aviation_weather` (коллекции `hourly_weather`, `metar_weather`) и БД `aviation_flights` (коллекция `flights`) |
 | `collector-weather`, `collector-flights` | `Dockerfile.collector` | Сбор Open-Meteo/METAR и AeroDataBox |
 | `analysis` | `Dockerfile.analysis` | C++14 + OpenMP + MPI (`libaviation_analysis.so`) и `FDA_main_analyzer.py` |
+| `streamlit` | `Dockerfile.streamlit` | Веб-интерфейс на Streamlit (профиль `ui`, порт `8501`) |
 
 Графический интерфейс (Tkinter, `FDA_desktop_app.py`) запускается на машине пользователя и поставляется как `FDA-Analyzer.exe` для Windows; в контейнер он не помещается.
 
@@ -23,6 +24,7 @@ docker compose up -d --wait mongo
 docker compose --profile collect run --rm collector-weather
 docker compose --profile collect run --rm collector-flights
 docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,168
+docker compose --profile ui up -d --wait streamlit
 ```
 
 Результаты: `./results`, графики: `./plots`. Переменные окружения описаны в `.env.example`; `MONGO_URI` для контейнеров собирается в `docker-compose.yml` из логина и пароля.
@@ -34,11 +36,11 @@ docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,1
 | Job | Что делает |
 |---|---|
 | `commit-lint` | `scripts/ci/check_commits.sh`: проверка сообщений коммитов и заголовка Pull Request на соответствие Conventional Commits |
-| `lint` | ruff (Python), cppcheck (C++), ShellCheck (Bash), Hadolint (Dockerfile) |
+| `lint` | ruff (Python), cppcheck (C++), ShellCheck (Bash), Hadolint (Dockerfile, Dockerfile.streamlit) |
 | `build-test-cpp` | CMake Release с `-DFDA_NATIVE=OFF`, юнит-тесты CTest (MPI, 2 процесса), артефакт `cpp-build` |
 | `test-python` | pytest (`tests/`) |
 | `bench` | `scripts/ci/run_bench.py`: бенчмарк (пресет `quick`), сверка C++ с NumPy, формирование `metrics.csv` |
-| `security` | сборка образов, Trivy (файлы репозитория и оба образа), гейт на CRITICAL с доступным исправлением, smoke-тест compose, Docker Bench for Security, снимок ресурсов контейнеров |
+| `security` | сборка образов, Trivy (файлы репозитория и три образа), гейт на CRITICAL с доступным исправлением, smoke-тест compose и streamlit, Docker Bench for Security, снимок ресурсов контейнеров |
 | `release` | только по тегу `vX.Y.Z`: публикация образов в GHCR и GitHub Release |
 
 Пайплайн запускается на каждый push в `main`, на Pull Request и по тегам `v*.*.*`.
@@ -87,10 +89,9 @@ docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,1
 План согласован с преподавателем как ориентир; итоговая реализация отличается:
 
 1. **CI/CD.** Вместо GitLab CI использован GitHub Actions (артефакты — Actions artifacts).
-2. **Интерфейс.** Вместо Streamlit — десктопное приложение на Tkinter (`FDA-Analyzer.exe`). В Docker вынесены MongoDB, сборщики и анализатор.
-3. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
-4. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
-5. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
+2. **Период и объём данных.** 180 дней (1 мая – 28 октября 2026), около 300 тысяч записей вместо года и около 500 тысяч рейсов (ограничение глубины архива AeroDataBox).
+3. **Платформы.** Библиотека для Windows (`aviation_analysis.dll`, MSVC) собирается локально и входит в `FDA-Analyzer.exe`. Linux-версия (`libaviation_analysis.so`) собирается в CI и Docker с `-DFDA_NATIVE=OFF` (без `-march=native`), чтобы работать на любом x86-64 процессоре.
+4. **Базы данных.** Погода хранится в `aviation_weather`, рейсы — в отдельной БД `aviation_flights`.
 
 ## Известные ограничения
 
