@@ -9,6 +9,7 @@
 
 ### Changed
 - Сборщики данных (`FDA_flights_data_collection.py`, `FDA_weather_data_collection.py`) переведены с `print` на модуль `FDA_logging`.
+- Анализатор `python/FDA_main_analyzer.py` переведён с `print` на модуль `FDA_logging`.
 
 ## [1.0.0] - 2026-11-29
 ### Added
