@@ -79,10 +79,27 @@ services:
       FDA_LOG_LEVEL: ${FDA_LOG_LEVEL:-INFO}
       FDA_LOG_JSON: ${FDA_LOG_JSON:-0}
     volumes:
-      - ./results:/app/python/results
-      - ./plots:/app/python/plots
+      - ${FDA_RESULTS_DIR:-./results}:/app/python/results
+      - ${FDA_PLOTS_DIR:-./plots}:/app/python/plots
     depends_on:
       mongo: {condition: service_healthy}
+
+  # Веб-интерфейс:  docker compose --profile ui up -d streamlit   ->  http://127.0.0.1:8501
+  streamlit:
+    <<: *hardening
+    restart: unless-stopped
+    profiles: ["ui"]
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+      args:
+        FDA_VERSION: ${FDA_TAG:-dev}
+    image: ${FDA_IMAGE_PREFIX:-fda}-streamlit:${FDA_TAG:-dev}
+    ports:
+      - "${FDA_BIND:-127.0.0.1}:${FDA_PORT:-8501}:8501"
+    volumes:
+      - ${FDA_RESULTS_DIR:-./results}:/app/python/results:ro
+      - ${FDA_PLOTS_DIR:-./plots}:/app/python/plots
 
 volumes:
   mongo_data:
