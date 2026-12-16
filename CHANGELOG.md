@@ -6,10 +6,13 @@
 ### Added
 - Скрипт `scripts/tools/prints_to_logging.py` для AST-замены `print` на логгер.
 - Тесты модуля логирования `tests/test_logging.py`.
+- Веб-интерфейс на Streamlit (`python/FDA_streamlit_app.py`) и его контейнеризация: `Dockerfile.streamlit`, `requirements-streamlit.txt`, сервис `streamlit` под профилем `ui` в `docker-compose.yml`.
+- Проверка образа Streamlit в CI: Hadolint, Trivy и smoke-тест.
 
 ### Changed
 - Сборщики данных (`FDA_flights_data_collection.py`, `FDA_weather_data_collection.py`) переведены с `print` на модуль `FDA_logging`.
 - Анализатор `python/FDA_main_analyzer.py` переведён с `print` на модуль `FDA_logging`.
+- В `.gitignore` добавлена папка `data/` с локальными результатами анализа.
 
 ## [1.0.0] - 2026-11-29
 ### Added

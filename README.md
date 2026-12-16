@@ -19,28 +19,31 @@
 - **Графики и отчёты** (`.png`, `.pdf`, `.svg`).
 - **Графическое приложение FDA Analyzer** (Tkinter + matplotlib) с импортом собственных CSV и сборка в `.exe` (PyInstaller).
 - **Docker и CI/CD**: контейнеры для MongoDB, сборщиков и анализатора; пайплайн GitHub Actions с тестами, бенчмарком, сканированием уязвимостей и автоматическим релизом по тегу.
+- **Веб-интерфейс на Streamlit** (`FDA_streamlit_app.py`) для просмотра результатов и графиков в браузере (запускается в Docker, порт `8501`).
 
 ## Структура репозитория
 
 ```
-├── cpp/                  C++ библиотека aviation_analysis (CMake)
-│   ├── include/          заголовок aviation_analysis.h
-│   ├── src/              реализация (скользящая корреляция, предобработка)
-│   └── tests/            юнит-тесты ядра (CTest + MPI)
-├── python/               сборщики данных, анализ, графики, GUI, сборка дистрибутива
-├── dataset/              синтетические примеры датасетов для проверки анализа
-├── structure/            диаграммы архитектуры (draw.io, UML)
-├── tests/                дымовые тесты Python-части (pytest)
-├── scripts/              скрипты CI и выпуска релиза
-├── .github/workflows/    пайплайн CI/CD (ci.yml)
-├── Dockerfile.analysis   образ анализатора (C++ + Python)
-├── Dockerfile.collector  образ сборщиков данных
-├── docker-compose.yml    MongoDB, сборщики, анализатор
-├── .env.example          шаблон переменных окружения
-├── requirements.txt      зависимости Python
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── DEVOPS.md             описание DevOps-практик
+├── cpp/                       C++ библиотека aviation_analysis (CMake)
+│   ├── include/               заголовок aviation_analysis.h
+│   ├── src/                   реализация (скользящая корреляция, предобработка)
+│   └── tests/                 юнит-тесты ядра (CTest + MPI)
+├── python/                    сборщики данных, анализ, графики, GUI, сборка дистрибутива
+├── dataset/                   синтетические примеры датасетов для проверки анализа
+├── structure/                 диаграммы архитектуры (draw.io, UML)
+├── tests/                     дымовые тесты Python-части (pytest)
+├── scripts/                   скрипты CI и выпуска релиза
+├── .github/workflows/         пайплайн CI/CD (ci.yml)
+├── Dockerfile.analysis        образ анализатора (C++ + Python)
+├── Dockerfile.collector       образ сборщиков данных
+├── docker-compose.yml         MongoDB, сборщики, анализатор
+├── .env.example               шаблон переменных окружения
+├── requirements.txt           зависимости Python
+├── CHANGELOG.md               
+├── Dockerfile.streamlit       образ веб-интерфейса Streamlit
+├── requirements-streamlit.txt зависимости Streamlit
+├── CONTRIBUTING.md            
+├── DEVOPS.md                  описание DevOps-практик
 └── README.md
 ```
 
@@ -59,6 +62,7 @@
 | `FDA_desktop_app.py` | Графический интерфейс (3 вкладки: анализ, результаты, производительность) |
 | `FDA_build_dist.py` | Сборка дистрибутива `FDA-Analyzer.exe` |
 | `FDA_logging.py` | Единая настройка логирования (`FDA_LOG_LEVEL`, `FDA_LOG_JSON`) |
+| `FDA_streamlit_app.py` | Веб-интерфейс на Streamlit (запуск в контейнере, профиль `ui`) |
 
 Схема взаимодействия модулей: [`structure/diagram.png`](structure/diagram.png) (исходник для draw.io: `structure/diagram.drawio`).
 
@@ -112,6 +116,8 @@ docker compose up -d --wait mongo
 docker compose --profile collect run --rm collector-weather
 docker compose --profile collect run --rm collector-flights
 docker compose --profile analyze run --rm analysis --airport ULLI --windows 24,168
+docker compose --profile ui up -d --wait streamlit
+# интерфейс будет доступен по адресу http://localhost:8501
 ```
 
 Результаты появляются в `./results`, графики в `./plots`. Подробности, состав контейнеров и описание CI/CD: [DEVOPS.md](DEVOPS.md).
@@ -183,5 +189,5 @@ python FDA_build_dist.py --lib ..\cpp\build\Release\aviation_analysis.dll ^
 
 ## Статус
 
-Веб-интерфейс (`FDA_web_app.py`) исключён из текущей версии; доступен графический интерфейс на Tkinter.
+Доступны графический интерфейс на Tkinter (`FDA_desktop_app.py`) и веб-интерфейс на Streamlit (`FDA_streamlit_app.py`, запускается в Docker).
 История изменений: [CHANGELOG.md](CHANGELOG.md). Правила работы с репозиторием: [CONTRIBUTING.md](CONTRIBUTING.md).
