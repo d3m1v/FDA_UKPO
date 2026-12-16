@@ -3,8 +3,8 @@
 # ---------- Стадия 1: сборка C++ библиотеки ----------
 FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential cmake libopenmpi-dev openmpi-bin ca-certificates \
+RUN rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure* \
+    && apt-get update && apt-get install -y --no-install-recommends build-essential cmake libopenmpi-dev openmpi-bin ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY cpp/ cpp/
