@@ -20,6 +20,9 @@ from pathlib import Path
 import requests
 from pymongo import MongoClient, ReplaceOne
 from pymongo.errors import DuplicateKeyError, OperationFailure
+from FDA_logging import get_logger
+
+log = get_logger("fda.flights")
 
 # ==============================================================================
 # 1. КОНФИГУРАЦИЯ
@@ -78,7 +81,7 @@ def cache_is_valid(path):
         with open(path, "r", encoding="utf-8") as f:
             cached = json.load(f)
     except (json.JSONDecodeError, OSError):
-        print(f"  [Кэш] {path} повреждён, перезапросим")
+        log.warning(f"  [Кэш] {path} повреждён, перезапросим")
         return False
     return isinstance(cached, dict) and ("departures" in cached or "arrivals" in cached)
 
@@ -93,7 +96,7 @@ def fetch_window(session, icao, from_str, to_str, max_retries=5):
         try:
             r = session.get(url, headers=headers, params=params, timeout=30)
         except requests.exceptions.RequestException as e:
-            print(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
+            log.warning(f"  [сеть] {e}; попытка {attempt}/{max_retries}, ждём 15 с")
             time.sleep(15)
             continue
 
@@ -102,26 +105,26 @@ def fetch_window(session, icao, from_str, to_str, max_retries=5):
             try:
                 return "ok", r.json()
             except ValueError as e:
-                print(f"  [JSON] не удалось разобрать ответ: {e}")
+                log.warning(f"  [JSON] не удалось разобрать ответ: {e}")
                 time.sleep(5 * attempt)
                 continue
         if code == 204:
             return "empty", {"departures": [], "arrivals": []}
         if code in (401, 403):
-            print(f"  [{code}] нет доступа: проверьте ключ и подписку RapidAPI")
+            log.warning(f"  [{code}] нет доступа: проверьте ключ и подписку RapidAPI")
             return "fatal", None
         if code == 429:
             if "quota" in r.text.lower():
-                print(f"  [429] исчерпана квота units: {r.text[:200]}")
+                log.warning(f"  [429] исчерпана квота units: {r.text[:200]}")
                 return "fatal", None
-            print("  [429] превышена частота запросов, ждём 60 с")
+            log.warning("  [429] превышена частота запросов, ждём 60 с")
             time.sleep(60)
             continue
         if code in (400, 404):
             # Повтор бессмысленен (неверное окно, дата вне 180 дней, неверный ICAO).
-            print(f"  [{code}] запрос отклонён: {r.text[:200]}")
+            log.warning(f"  [{code}] запрос отклонён: {r.text[:200]}")
             return "fail", None
-        print(f"  [HTTP {code}] попытка {attempt}/{max_retries}")
+        log.warning(f"  [HTTP {code}] попытка {attempt}/{max_retries}")
         time.sleep(5 * attempt)
     return "fail", None
 
@@ -145,23 +148,23 @@ def collect_all_data(start, end, dry_run=False):
         d += timedelta(days=1)
 
     est_units = len(todo) * UNITS_PER_CALL
-    print(f"[PLAN] Период {start} .. {end}: всего окон {total}, уже в кэше {total - len(todo)}, "
+    log.info(f"[PLAN] Период {start} .. {end}: всего окон {total}, уже в кэше {total - len(todo)}, "
           f"осталось {len(todo)} вызовов (~{est_units} units, предохранитель {UNIT_BUDGET}).")
     if dry_run or not todo:
         return True
     if not RAPIDAPI_KEY:
-        print("[ОШИБКА] Не задана переменная окружения RAPIDAPI_KEY.")
+        log.error("[ОШИБКА] Не задана переменная окружения RAPIDAPI_KEY.")
         return False
 
     session = requests.Session()
     units_used, fails_in_row, failed = 0, 0, []
     for i, (icao, f, t, path) in enumerate(todo, start=1):
         if units_used + UNITS_PER_CALL > UNIT_BUDGET:
-            print(f"[СТОП] Достигнут предохранитель {UNIT_BUDGET} units. "
+            log.warning(f"[СТОП] Достигнут предохранитель {UNIT_BUDGET} units. "
                   f"Повысьте FLIGHTS_UNIT_BUDGET, если квота позволяет.")
             return False
 
-        print(f"[API {i}/{len(todo)}] {icao} {f} -> {t}")
+        log.warning(f"[API {i}/{len(todo)}] {icao} {f} -> {t}")
         status, data = fetch_window(session, icao, f, t)
 
         if status in ("ok", "empty"):
@@ -172,21 +175,21 @@ def collect_all_data(start, end, dry_run=False):
                 json.dump(data, fh, ensure_ascii=False)
             tmp.replace(path)
         elif status == "fatal":
-            print("[КРИТИЧЕСКАЯ ОШИБКА] Сбор остановлен, прогресс сохранён в кэше.")
+            log.critical("[КРИТИЧЕСКАЯ ОШИБКА] Сбор остановлен, прогресс сохранён в кэше.")
             return False
         else:
             failed.append((icao, f, t))
             fails_in_row += 1
             if fails_in_row >= MAX_CONSECUTIVE_FAILS:
-                print(f"[СТОП] {MAX_CONSECUTIVE_FAILS} неудач подряд - вероятно, проблема "
+                log.warning(f"[СТОП] {MAX_CONSECUTIVE_FAILS} неудач подряд - вероятно, проблема "
                       f"в параметрах или доступе. Прогресс сохранён.")
                 return False
 
         time.sleep(PAUSE_SEC)
 
-    print(f"[ИТОГ СБОРА] Израсходовано ~{units_used} units, неудачных окон: {len(failed)}")
+    log.info(f"[ИТОГ СБОРА] Израсходовано ~{units_used} units, неудачных окон: {len(failed)}")
     for item in failed:
-        print(f"  пропущено: {item[0]} {item[1]} -> {item[2]} (запустите скрипт ещё раз)")
+        log.info(f"  пропущено: {item[0]} {item[1]} -> {item[2]} (запустите скрипт ещё раз)")
     return not failed
 
 
@@ -283,7 +286,7 @@ def ensure_index(collection, keys, **options):
         if e.code not in (85, 86):  # IndexOptionsConflict / IndexKeySpecsConflict
             raise
         name = "_".join(f"{k}_{v}" for k, v in keys)
-        print(f"  [INDEX] Индекс {name} уже есть с другими параметрами - пересоздаю")
+        log.info(f"  [INDEX] Индекс {name} уже есть с другими параметрами - пересоздаю")
         collection.drop_index(name)
         collection.create_index(keys, **options)
 
@@ -294,11 +297,11 @@ def normalize_and_save_to_mongo(reset=False):
 
     if reset:
         collection.drop()
-        print(f"[MONGO] Коллекция {MONGO_DB}.{MONGO_COLLECTION} очищена (--reset-flights)")
+        log.info(f"[MONGO] Коллекция {MONGO_DB}.{MONGO_COLLECTION} очищена (--reset-flights)")
     else:
         legacy = collection.count_documents({"scheduled_time_utc": {"$exists": False}})
         if legacy:
-            print(f"[ВНИМАНИЕ] В {MONGO_COLLECTION} есть {legacy} документов старого формата "
+            log.warning(f"[ВНИМАНИЕ] В {MONGO_COLLECTION} есть {legacy} документов старого формата "
                   f"(без scheduled_time_utc), например от тестового прогона. "
                   f"Запустите с --reset-flights, чтобы очистить коллекцию.")
 
@@ -306,7 +309,7 @@ def normalize_and_save_to_mongo(reset=False):
     try:
         ensure_index(collection, [("flight_uid", 1)], unique=True)
     except DuplicateKeyError:
-        print("[ОШИБКА] В коллекции уже есть дубли/пустые flight_uid (старые данные). "
+        log.error("[ОШИБКА] В коллекции уже есть дубли/пустые flight_uid (старые данные). "
               "Запустите с --reset-flights.")
         client.close()
         raise SystemExit(1)
@@ -325,7 +328,7 @@ def normalize_and_save_to_mongo(reset=False):
     for airport in AIRPORTS:
         icao, name = airport["icao"], airport["name"]
         files = sorted((RAW_DIR / icao).glob("*.json"))
-        print(f"\n[PARSER] {icao}: файлов кэша {len(files)}")
+        log.info(f"\n[PARSER] {icao}: файлов кэша {len(files)}")
         stats, buffer = Counter(), {}
 
         for path in files:
@@ -333,7 +336,7 @@ def normalize_and_save_to_mongo(reset=False):
                 with open(path, "r", encoding="utf-8") as f:
                     content = json.load(f)
             except (json.JSONDecodeError, OSError) as e:
-                print(f"  [Пропуск] {path}: {e}")
+                log.warning(f"  [Пропуск] {path}: {e}")
                 continue
             for key, direction in (("departures", "departure"), ("arrivals", "arrival")):
                 for fl in content.get(key, []) or []:
@@ -348,15 +351,15 @@ def normalize_and_save_to_mongo(reset=False):
                 flush(buffer)
         flush(buffer)
 
-        print(f"[PARSER] {icao}: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.items())))
+        log.info(f"[PARSER] {icao}: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.items())))
         if stats["без_времени"] and stats["без_времени"] >= stats["разобрано"]:
-            print("  [ВНИМАНИЕ] Времена не распознаны - проверьте структуру сырого JSON "
+            log.warning("  [ВНИМАНИЕ] Времена не распознаны - проверьте структуру сырого JSON "
                   "(поля departure/arrival.scheduledTime.utc).")
 
         in_db = collection.count_documents({"base_airport": icao})
         cancelled = collection.count_documents({"base_airport": icao, "is_cancelled": True})
         with_delay = collection.count_documents({"base_airport": icao, "delay_min": {"$ne": None}})
-        print(f"[MONGO] {icao}: в базе {in_db}, отменено {cancelled}, с рассчитанной задержкой {with_delay}")
+        log.info(f"[MONGO] {icao}: в базе {in_db}, отменено {cancelled}, с рассчитанной задержкой {with_delay}")
 
     client.close()
 
@@ -381,13 +384,13 @@ def main():
     end = args.end_date or min(PERIOD_END, today - timedelta(days=1))  # сегодняшний день не завершён
 
     if start < earliest:
-        print(f"[ВНИМАНИЕ] {start} уже вне окна истории (доступно с {earliest}); старт сдвинут.")
+        log.warning(f"[ВНИМАНИЕ] {start} уже вне окна истории (доступно с {earliest}); старт сдвинут.")
         start = earliest
     expires = START_DATE + timedelta(days=HISTORY_DAYS)
-    print(f"[INFO] Сегодня {today}. {START_DATE} будет доступен до {expires} "
+    log.info(f"[INFO] Сегодня {today}. {START_DATE} будет доступен до {expires} "
           f"(осталось дней: {(expires - today).days}).")
     if end < start:
-        print("[INFO] Нечего собирать: конец периода раньше начала.")
+        log.info("[INFO] Нечего собирать: конец периода раньше начала.")
         return 0
 
     if not args.import_only:
@@ -395,11 +398,11 @@ def main():
         if args.dry_run:
             return 0
         if not ok:
-            print("[ВНИМАНИЕ] Сбор завершён не полностью. Импортируем то, что есть в кэше.")
+            log.warning("[ВНИМАНИЕ] Сбор завершён не полностью. Импортируем то, что есть в кэше.")
 
-    print("[MONGO] Нормализация и загрузка в базу...")
+    log.info("[MONGO] Нормализация и загрузка в базу...")
     normalize_and_save_to_mongo(reset=args.reset_flights)
-    print("=== ГОТОВО ===")
+    log.info("=== ГОТОВО ===")
     return 0
 
 
