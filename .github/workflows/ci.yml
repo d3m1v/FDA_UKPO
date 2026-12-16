@@ -150,6 +150,11 @@ jobs:
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@v4
+      - name: Вход в Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Подготовка
         run: |
           cp .env.example .env
@@ -300,6 +305,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Вход в Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Переменные релиза
         run: |
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
